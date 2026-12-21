@@ -70,6 +70,7 @@ async function tryCreateOffer(orderId: string, cand: RankedCandidate, attempt: n
       score: cand.score,
       attempt,
       batchWithOrderId: cand.batchWithOrderId ?? null,
+      surgeLevel: cand.surgeLevel ?? null,
     });
     await tx.order.update({
       where: { id: orderId },
@@ -84,7 +85,10 @@ async function tryCreateOffer(orderId: string, cand: RankedCandidate, attempt: n
           attempt,
           expires_at: offer.expires_at.toISOString(),
           distance_km: Number(cand.distanceKm.toFixed(3)),
-          ...(cand.batchWithOrderId ? { batched: true } : {}),
+          ...(cand.batchWithOrderId
+            ? { batched: true, batch_with_order_id: cand.batchWithOrderId, detour_km: cand.detourKm ?? null }
+            : {}),
+          ...(cand.reasons.includes('surge') ? { surge: true, surge_level: cand.surgeLevel ?? null } : {}),
         },
       }),
     );

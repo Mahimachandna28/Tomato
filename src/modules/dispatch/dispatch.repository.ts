@@ -1,5 +1,17 @@
 import { prisma, type Tx } from '../../database/prisma';
 
+export interface CarriedOrderRow {
+  rider_id: string;
+  order_id: string;
+  status: string;
+  batch_id: string | null;
+  assigned_at: Date | null;
+  pickup_lat: number;
+  pickup_lng: number;
+  delivery_lat: number;
+  delivery_lng: number;
+}
+
 export interface RiderAvailabilityRow {
   id: string;
   capacity: number;
@@ -22,6 +34,29 @@ export const dispatchRepository = {
         FROM riders r
        WHERE r.id = ANY(${riderIds}::uuid[])
          AND r.active_count < r.capacity`;
+  },
+
+  /** The single active order of each rider carrying exactly one (batching input). */
+  async carriedOrders(riderIds: string[]): Promise<CarriedOrderRow[]> {
+    if (riderIds.length === 0) return [];
+    return prisma.$queryRaw<CarriedOrderRow[]>`
+      SELECT a.rider_id, o.id AS order_id, o.status::text AS status, o.batch_id, o.assigned_at,
+             r.lat AS pickup_lat, r.lng AS pickup_lng, o.delivery_lat, o.delivery_lng
+        FROM rider_assignments a
+        JOIN riders rd ON rd.id = a.rider_id AND rd.active_count = 1
+        JOIN orders o ON o.id = a.order_id
+        JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE a.status = 'ACTIVE' AND a.rider_id = ANY(${riderIds}::uuid[])`;
+  },
+
+  /** READY orders still waiting for a rider whose restaurant lies in the box (surge demand). */
+  async unassignedReadyNear(box: { minLat: number; maxLat: number; minLng: number; maxLng: number }): Promise<number> {
+    const rows = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+       WHERE o.status = 'READY' AND o.assigned_rider_id IS NULL
+         AND r.lat BETWEEN ${box.minLat} AND ${box.maxLat}
+         AND r.lng BETWEEN ${box.minLng} AND ${box.maxLng}`;
+    return rows[0]?.n ?? 0;
   },
 
   /** Riders recently offered this order (rejected/expired/cancelled) — skipped for a cooldown. */
