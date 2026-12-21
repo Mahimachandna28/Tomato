@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { asyncHandler } from '../../common/utils/async-handler';
+import { authenticate, authorize } from '../../middleware/auth';
+import { ridersController } from './riders.controller';
+
+export const ridersRouter = Router();
+
+ridersRouter.get('/nearby', authenticate, authorize('admin'), asyncHandler(ridersController.nearby));
+ridersRouter.post('/:id/location', authenticate, authorize('rider'), asyncHandler(ridersController.updateLocation));
+ridersRouter.get('/:id', authenticate, authorize('rider', 'admin'), asyncHandler(ridersController.getProfile));

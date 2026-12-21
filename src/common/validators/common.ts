@@ -1,16 +1,19 @@
 import { z } from 'zod';
 
-export const latitude = z.coerce
-  .number({ invalid_type_error: 'latitude must be a number' })
-  .finite()
-  .min(-90, 'latitude must be between -90 and 90')
-  .max(90, 'latitude must be between -90 and 90');
+/** Accepts numbers or non-empty numeric strings ("" must not coerce to 0). */
+function coordinate(label: string, min: number, max: number) {
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v),
+    z
+      .number({ invalid_type_error: `${label} must be a number`, required_error: `${label} is required` })
+      .finite(`${label} must be a finite number`)
+      .min(min, `${label} must be between ${min} and ${max}`)
+      .max(max, `${label} must be between ${min} and ${max}`),
+  ) as unknown as z.ZodNumber;
+}
 
-export const longitude = z.coerce
-  .number({ invalid_type_error: 'longitude must be a number' })
-  .finite()
-  .min(-180, 'longitude must be between -180 and 180')
-  .max(180, 'longitude must be between -180 and 180');
+export const latitude = coordinate('latitude', -90, 90);
+export const longitude = coordinate('longitude', -180, 180);
 
 export const uuidParam = (name: string) => z.string().uuid(`${name} must be a valid id`);
 

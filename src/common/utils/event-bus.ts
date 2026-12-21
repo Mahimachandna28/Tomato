@@ -35,7 +35,16 @@ class Topic<T> {
   }
 }
 
+export interface RiderLocationMessage {
+  riderId: string;
+  lat: number;
+  lng: number;
+  ts: number; // epoch ms (Redis server time)
+}
+
 export const eventBus = {
+  /** A rider location ping was stored. */
+  riderLocation: new Topic<RiderLocationMessage>(),
   /** Order history rows that were just committed. */
   orderEvents: new Topic<OrderEventMessage[]>(),
   /** Outbox rows were just committed; relay may publish them immediately. */
