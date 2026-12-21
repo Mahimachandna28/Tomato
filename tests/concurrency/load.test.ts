@@ -199,13 +199,15 @@ describe('concurrency: 100 riders and 300 orders through the real API and worker
     expect(new Set(paths.map((p) => p.path))).toEqual(new Set(['PLACED>ACCEPTED>READY>PICKED_UP>DELIVERED']));
 
     const offerStats = await prisma.deliveryOffer.groupBy({ by: ['status'], _count: { _all: true } });
-    console.info('[load] summary', {
-      riders: RIDERS,
-      orders: ORDERS,
-      seconds: elapsed.toFixed(1),
-      offers: Object.fromEntries(offerStats.map((o) => [o.status, o._count._all])),
-      acceptRefused: Object.fromEntries(stats.acceptRefused),
-      ignoredOffers: stats.ignored,
-    });
+    process.stdout.write(
+      `[load] summary ${JSON.stringify({
+        riders: RIDERS,
+        orders: ORDERS,
+        seconds: elapsed.toFixed(1),
+        offers: Object.fromEntries(offerStats.map((o) => [o.status, o._count._all])),
+        acceptRefused: Object.fromEntries(stats.acceptRefused),
+        ignoredOffers: stats.ignored,
+      })}\n`,
+    );
   });
 });

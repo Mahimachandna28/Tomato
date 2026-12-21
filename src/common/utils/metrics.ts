@@ -9,12 +9,6 @@ registry.setDefaultLabels({ service: 'tomato-live', process: process.env.TOMATO_
 client.collectDefaultMetrics({ register: registry });
 
 export const metrics = {
-  supportRequests: new client.Counter({
-    name: 'tomato_support_requests_total',
-    help: 'Support questions answered, by mode (ai | fallback)',
-    labelNames: ['mode'],
-    registers: [registry],
-  }),
   webhookRejected: new client.Counter({
     name: 'tomato_payment_webhook_rejected_total',
     help: 'Payment webhooks rejected before processing (signature/timestamp)',
@@ -101,8 +95,8 @@ export const metrics = {
   }),
   supportAnswers: new client.Counter({
     name: 'tomato_support_answers_total',
-    help: 'AI support answers by source (llm, fallback)',
-    labelNames: ['source', 'intent'],
+    help: 'Support answers by mode (ai | fallback) and question intent',
+    labelNames: ['mode', 'intent'],
     registers: [registry],
   }),
   rateLimited: new client.Counter({

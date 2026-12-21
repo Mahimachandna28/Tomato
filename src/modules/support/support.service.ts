@@ -291,7 +291,7 @@ export const supportService = {
       classification = det.classification ?? classification;
     }
 
-    metrics.supportRequests.inc({ mode: failure ? 'fallback' : 'ai' });
+    metrics.supportAnswers.inc({ mode: failure ? 'fallback' : 'ai', intent: detectIntent(input.question) });
     return {
       order_id: scope.orderId,
       answer,

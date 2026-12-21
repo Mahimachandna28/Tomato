@@ -40,7 +40,7 @@ describe('OpenAPI documentation', () => {
   });
 
   it('documents the evaluation contracts', () => {
-    const paths = openApiSpec.paths as Record<string, Record<string, { parameters?: { name: string }[] }>>;
+    const paths = openApiSpec.paths as unknown as Record<string, Record<string, { parameters?: { name: string }[] }>>;
     expect(paths['/api/orders']!.post!.parameters!.map((p) => p.name)).toContain('Idempotency-Key');
     expect(paths['/api/payments/webhook']!.post!.parameters!.map((p) => p.name)).toContain('X-Signature');
     expect(openApiSpec.components.schemas.Order.required).toEqual(['id', 'status', 'total']);
