@@ -5,6 +5,7 @@ import { uuidParam } from '../../common/validators/common';
 import { CreateOrderSchema, ListOrdersQuery, UpdateStatusSchema, normalizeCreateOrderBody } from './orders.schemas';
 import { ordersService } from './orders.service';
 import { readIdempotencyKey } from './idempotency';
+import { trackingService } from '../tracking/tracking.service';
 
 const orderIdParam = uuidParam('order id');
 
@@ -22,6 +23,13 @@ export const ordersController = {
     const ctx = requireAuth(req);
     const id = parse(orderIdParam, req.params.id);
     res.json(await ordersService.get(ctx, id));
+  },
+
+  async eta(req: Request, res: Response) {
+    const ctx = requireAuth(req);
+    const id = parse(orderIdParam, req.params.id);
+    await ordersService.get(ctx, id); // ownership check
+    res.json({ order_id: id, ...(await trackingService.etaFor(id, true)) });
   },
 
   async list(req: Request, res: Response) {

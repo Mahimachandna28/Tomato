@@ -6,6 +6,7 @@ import { prisma } from './database/prisma';
 import { closeRedisClients } from './database/redis';
 import { registerShutdown } from './common/utils/shutdown';
 import { closeQueues } from './queues/queues';
+import { sseGateway } from './gateways/sse.gateway';
 
 async function main(): Promise<void> {
   const app = createApp();
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   logger.info({ port: env.PORT, evalMode: env.EVAL_MODE }, 'Tomato Live API listening');
 
   registerShutdown('api', [
+    () => sseGateway.closeAll(),
     () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());

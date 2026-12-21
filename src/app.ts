@@ -9,6 +9,7 @@ import { createApiRouter } from './routes';
 import { paymentsWebhookRouter } from './modules/payments/payments.routes';
 import { eventBus } from './common/utils/event-bus';
 import { kickOutboxRelay } from './queues/outbox-relay';
+import { registerTrackingSubscribers } from './modules/tracking/tracking.service';
 
 let subscribersRegistered = false;
 /** After-commit subscribers for the API process (registered once per process). */
@@ -17,6 +18,8 @@ function registerApiSubscribers(): void {
   subscribersRegistered = true;
   // Publish outbox rows immediately after commit; the worker poll loop is the safety net.
   eventBus.outboxWritten.subscribe(() => kickOutboxRelay());
+  // Fan committed order events and rider pings out to SSE gateways via Redis.
+  registerTrackingSubscribers();
 }
 
 export function createApp(): Express {

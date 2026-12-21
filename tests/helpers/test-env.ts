@@ -12,4 +12,5 @@ export const TEST_ENV: Record<string, string> = {
   AI_PROVIDER: 'none',
   RATE_LIMIT_ENABLED: 'false',
   MAINTENANCE_INTERVAL_MS: '1000',
+  SSE_HEARTBEAT_MS: '400',
 };
