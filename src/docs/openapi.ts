@@ -146,7 +146,7 @@ export const openApiSpec = {
           currency: { type: 'string', example: 'INR' },
           customer_id: uuid,
           restaurant_id: uuid,
-          payment_status: { type: 'string', enum: ['PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED'] },
+          payment_status: { type: 'string', enum: ['PENDING', 'SUCCEEDED', 'FAILED'] },
           dispatch_status: {
             type: 'string',
             enum: ['NOT_STARTED', 'SEARCHING', 'OFFERED', 'NO_RIDER', 'ASSIGNED', 'CLOSED'],
