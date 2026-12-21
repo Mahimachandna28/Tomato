@@ -268,6 +268,10 @@ export const offersService = {
       case 'not_found':
         throw AppError.notFound('Offer not found', 'OFFER_NOT_FOUND');
       case 'not_pending':
+        if (outcome.status === 'EXPIRED') {
+          metrics.offerOutcomes.inc({ outcome: 'accept_after_expiry' });
+          throw AppError.gone('Offer expired before it was accepted', 'OFFER_EXPIRED');
+        }
         throw AppError.conflict(
           `Offer is ${outcome.status.toLowerCase()} and can no longer be accepted`,
           'OFFER_NOT_PENDING',
