@@ -1,5 +1,7 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
+import swaggerUi from 'swagger-ui-express';
+import { openApiSpec } from './docs/openapi';
 import cors from 'cors';
 import { env } from './config/env';
 import { httpLogger } from './middleware/http-logger';
@@ -30,6 +32,26 @@ export function createApp(): Express {
   if (env.TRUST_PROXY) app.set('trust proxy', 1);
 
   app.use(httpLogger);
+  // API docs: Swagger UI needs inline styles and its own bundled scripts.
+  app.get('/openapi.json', (_req, res) => {
+    res.json(openApiSpec);
+  });
+  app.use(
+    '/docs',
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
+        },
+      },
+    }),
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec as unknown as swaggerUi.JsonObject, { customSiteTitle: 'Tomato Live API' }),
+  );
   app.use(helmet());
   app.use(
     cors({
