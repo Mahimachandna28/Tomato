@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../database/prisma';
 import { redis } from '../../database/redis';
 import { asyncHandler } from '../../common/utils/async-handler';
+import { registry } from '../../common/utils/metrics';
 
 export const healthRouter = Router();
 
@@ -24,5 +25,14 @@ healthRouter.get(
     ]);
     const ok = Object.values(checks).every((v) => v === 'ok');
     res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', checks });
+  }),
+);
+
+/** Prometheus metrics. */
+healthRouter.get(
+  '/metrics',
+  asyncHandler(async (_req, res) => {
+    res.setHeader('Content-Type', registry.contentType);
+    res.send(await registry.metrics());
   }),
 );

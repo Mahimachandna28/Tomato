@@ -6,6 +6,7 @@ import { httpLogger } from './middleware/http-logger';
 import { errorHandler, notFoundHandler } from './common/errors/error-handler';
 import { healthRouter } from './modules/health/health.routes';
 import { createApiRouter } from './routes';
+import { paymentsWebhookRouter } from './modules/payments/payments.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -21,6 +22,8 @@ export function createApp(): Express {
     }),
   );
 
+  // Raw-body route first: signature verification needs the exact bytes.
+  app.use(paymentsWebhookRouter);
   app.use(express.json({ limit: '100kb' }));
 
   app.use(healthRouter);
