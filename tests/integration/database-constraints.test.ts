@@ -10,9 +10,13 @@ async function makeRider(capacity = 2) {
 }
 
 async function makeReadyOrder() {
-  const cu = await prisma.user.create({ data: { email: `c${Math.random()}@t.io`, passwordHash: 'x', role: 'customer', name: 'C' } });
+  const cu = await prisma.user.create({
+    data: { email: `c${Math.random()}@t.io`, passwordHash: 'x', role: 'customer', name: 'C' },
+  });
   const customer = await prisma.customer.create({ data: { userId: cu.id } });
-  const ru = await prisma.user.create({ data: { email: `s${Math.random()}@t.io`, passwordHash: 'x', role: 'restaurant', name: 'S' } });
+  const ru = await prisma.user.create({
+    data: { email: `s${Math.random()}@t.io`, passwordHash: 'x', role: 'restaurant', name: 'S' },
+  });
   const restaurant = await prisma.restaurant.create({ data: { userId: ru.id, name: 'S', lat: 28.6, lng: 77.2 } });
   return prisma.order.create({
     data: {
@@ -49,7 +53,9 @@ describe('database invariants (final safeguard)', () => {
     const [r1, r2] = [await makeRider(), await makeRider()];
     const expiresAt = new Date(Date.now() + 30_000);
     await prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r1.id, expiresAt } });
-    await expect(prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r2.id, expiresAt } })).rejects.toThrow();
+    await expect(
+      prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r2.id, expiresAt } }),
+    ).rejects.toThrow();
     // A non-pending offer for the same order is fine.
     await prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r2.id, expiresAt, status: 'EXPIRED' } });
   });
@@ -58,8 +64,12 @@ describe('database invariants (final safeguard)', () => {
     const order = await makeReadyOrder();
     const [r1, r2] = [await makeRider(), await makeRider()];
     const expiresAt = new Date(Date.now() + 30_000);
-    const o1 = await prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r1.id, expiresAt, status: 'ACCEPTED' } });
-    const o2 = await prisma.deliveryOffer.create({ data: { orderId: order.id, riderId: r2.id, expiresAt, status: 'ACCEPTED' } });
+    const o1 = await prisma.deliveryOffer.create({
+      data: { orderId: order.id, riderId: r1.id, expiresAt, status: 'ACCEPTED' },
+    });
+    const o2 = await prisma.deliveryOffer.create({
+      data: { orderId: order.id, riderId: r2.id, expiresAt, status: 'ACCEPTED' },
+    });
     await prisma.riderAssignment.create({ data: { orderId: order.id, riderId: r1.id, offerId: o1.id } });
     await expect(
       prisma.riderAssignment.create({ data: { orderId: order.id, riderId: r2.id, offerId: o2.id } }),
@@ -74,7 +84,13 @@ describe('database invariants (final safeguard)', () => {
   });
 
   it('payment event ids are unique', async () => {
-    const data = { id: 'evt_dup', type: 'payment.succeeded', status: 'PROCESSED' as const, signatureTimestamp: 1, payload: {} };
+    const data = {
+      id: 'evt_dup',
+      type: 'payment.succeeded',
+      status: 'PROCESSED' as const,
+      signatureTimestamp: 1,
+      payload: {},
+    };
     await prisma.paymentEvent.create({ data });
     await expect(prisma.paymentEvent.create({ data })).rejects.toThrow();
   });

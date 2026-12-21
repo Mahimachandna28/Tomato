@@ -3,7 +3,11 @@ import { signAccessToken, verifyAccessToken } from '../../src/modules/auth/token
 import { AppError } from '../../src/common/errors/app-error';
 
 describe('token service', () => {
-  const ctx = { userId: '6f1c1b0e-6a2e-4f7c-9a59-6f3b3d1f0c11', role: 'rider' as const, actorId: '0b4a1c62-2b9a-4f61-8f0e-0b6f2fd7a8d2' };
+  const ctx = {
+    userId: '6f1c1b0e-6a2e-4f7c-9a59-6f3b3d1f0c11',
+    role: 'rider' as const,
+    actorId: '0b4a1c62-2b9a-4f61-8f0e-0b6f2fd7a8d2',
+  };
 
   it('round-trips claims', () => {
     const { token } = signAccessToken(ctx);

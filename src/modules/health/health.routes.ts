@@ -16,10 +16,7 @@ healthRouter.get(
   asyncHandler(async (_req, res) => {
     const checks: Record<string, 'ok' | 'fail'> = {};
     await Promise.all([
-      prisma
-        .$queryRaw`SELECT 1`
-        .then(() => (checks.postgres = 'ok'))
-        .catch(() => (checks.postgres = 'fail')),
+      prisma.$queryRaw`SELECT 1`.then(() => (checks.postgres = 'ok')).catch(() => (checks.postgres = 'fail')),
       redis
         .ping()
         .then(() => (checks.redis = 'ok'))

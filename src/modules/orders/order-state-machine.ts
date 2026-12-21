@@ -49,8 +49,7 @@ export function isTerminal(status: OrderStatus): boolean {
 }
 
 export type TransitionDenial =
-  | { ok: true }
-  | { ok: false; reason: 'ILLEGAL_TRANSITION' | 'ROLE_NOT_ALLOWED' | 'CANCELLATION_NOT_ALLOWED' };
+  { ok: true } | { ok: false; reason: 'ILLEGAL_TRANSITION' | 'ROLE_NOT_ALLOWED' | 'CANCELLATION_NOT_ALLOWED' };
 
 /** Pure check of graph legality + role permission. Ownership and payment are checked by the service. */
 export function checkTransition(role: RoleName, from: OrderStatus, to: OrderStatus): TransitionDenial {

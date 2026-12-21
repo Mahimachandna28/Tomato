@@ -10,7 +10,9 @@ export async function createCustomer(loc = { lat: DELHI.lat + 0.01, lng: DELHI.l
   const user = await prisma.user.create({
     data: { email: `cust-${uniq()}@test.io`, passwordHash: 'x', role: 'customer', name: 'Test Customer' },
   });
-  const customer = await prisma.customer.create({ data: { userId: user.id, defaultLat: loc.lat, defaultLng: loc.lng } });
+  const customer = await prisma.customer.create({
+    data: { userId: user.id, defaultLat: loc.lat, defaultLng: loc.lng },
+  });
   const { token } = signAccessToken({ userId: user.id, role: 'customer', actorId: customer.id });
   return { user, customer, id: customer.id, token };
 }

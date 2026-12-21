@@ -70,7 +70,16 @@ export function normalizeCreateOrderBody(body: unknown): unknown {
 
   out.total = pick(b, 'total', 'amount', 'total_amount', 'totalAmount');
 
-  const loc = pick(b, 'delivery', 'delivery_location', 'deliveryLocation', 'dropoff', 'drop', 'customer_location', 'location');
+  const loc = pick(
+    b,
+    'delivery',
+    'delivery_location',
+    'deliveryLocation',
+    'dropoff',
+    'drop',
+    'customer_location',
+    'location',
+  );
   if (loc && typeof loc === 'object') {
     const l = loc as Json;
     out.delivery = {
@@ -94,7 +103,14 @@ const STATUS_VALUES = ['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED
 
 export const UpdateStatusSchema = z.object({
   status: z.preprocess(
-    (v) => (typeof v === 'string' ? v.trim().toUpperCase().replace(/[\s-]+/g, '_').replace(/^CANCELED$/, 'CANCELLED') : v),
+    (v) =>
+      typeof v === 'string'
+        ? v
+            .trim()
+            .toUpperCase()
+            .replace(/[\s-]+/g, '_')
+            .replace(/^CANCELED$/, 'CANCELLED')
+        : v,
     z.enum(STATUS_VALUES, { errorMap: () => ({ message: `status must be one of ${STATUS_VALUES.join(', ')}` }) }),
   ),
   reason: z.string().trim().max(300).optional(),

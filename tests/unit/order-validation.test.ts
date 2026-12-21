@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CreateOrderSchema, UpdateStatusSchema, normalizeCreateOrderBody } from '../../src/modules/orders/orders.schemas';
+import {
+  CreateOrderSchema,
+  UpdateStatusSchema,
+  normalizeCreateOrderBody,
+} from '../../src/modules/orders/orders.schemas';
 import { priceOrder } from '../../src/modules/orders/orders.service';
 import { AppError } from '../../src/common/errors/app-error';
 
@@ -30,14 +34,25 @@ describe('order input validation', () => {
   it('rejects invalid coordinates, ids, quantities and empty orders', () => {
     expect(CreateOrderSchema.safeParse({ restaurant_id: 'x', total: 10 }).success).toBe(false);
     expect(CreateOrderSchema.safeParse({ restaurant_id: RID }).success).toBe(false);
-    expect(CreateOrderSchema.safeParse({ restaurant_id: RID, total: 10, delivery: { lat: 91, lng: 0 } }).success).toBe(false);
-    expect(CreateOrderSchema.safeParse({ restaurant_id: RID, items: [{ name: 'a', unit_price: 1, quantity: 0 }] }).success).toBe(false);
+    expect(CreateOrderSchema.safeParse({ restaurant_id: RID, total: 10, delivery: { lat: 91, lng: 0 } }).success).toBe(
+      false,
+    );
+    expect(
+      CreateOrderSchema.safeParse({ restaurant_id: RID, items: [{ name: 'a', unit_price: 1, quantity: 0 }] }).success,
+    ).toBe(false);
     expect(CreateOrderSchema.safeParse({ restaurant_id: RID, total: 10.5 }).success).toBe(false);
     expect(CreateOrderSchema.safeParse({ restaurant_id: RID, total: -1 }).success).toBe(false);
   });
 
   it('prices orders from items and checks explicit totals', () => {
-    expect(priceOrder({ items: [{ name: 'a', unit_price: 200, quantity: 2 }, { name: 'b', unit_price: 100, quantity: 1 }] }).total).toBe(500);
+    expect(
+      priceOrder({
+        items: [
+          { name: 'a', unit_price: 200, quantity: 2 },
+          { name: 'b', unit_price: 100, quantity: 1 },
+        ],
+      }).total,
+    ).toBe(500);
     expect(priceOrder({ total: 500 }).total).toBe(500);
     expect(priceOrder({ items: [{ name: 'a', quantity: 2 }] }, 250).total).toBe(500);
     expect(() => priceOrder({ items: [{ name: 'a', unit_price: 1, quantity: 1 }], total: 2 })).toThrow(AppError);

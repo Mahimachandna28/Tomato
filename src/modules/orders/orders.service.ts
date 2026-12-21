@@ -3,7 +3,8 @@ import { env } from '../../config/env';
 import { AppError } from '../../common/errors/app-error';
 import type { AuthContext } from '../../common/types/auth';
 import { eventBus, type OrderEventMessage } from '../../common/utils/event-bus';
-import { prisma, withTransaction, type Tx } from '../../database/prisma';
+import { isUniqueViolation, prisma, withTransaction, type Tx } from '../../database/prisma';
+import { findIdempotentOrder, requestFingerprint } from './idempotency';
 import { releaseRiderSlot } from '../riders/rider-capacity';
 import { recordOrderEvent, writeOutbox } from './order-events';
 import { checkTransition } from './order-state-machine';
@@ -17,7 +18,10 @@ export interface PricedOrder {
 }
 
 /** Derives the order total from items (or an explicit total). Pure; unit-tested. */
-export function priceOrder(input: Pick<CreateOrderInput, 'items' | 'total'>, defaultItemPrice = env.DEFAULT_ITEM_PRICE): PricedOrder {
+export function priceOrder(
+  input: Pick<CreateOrderInput, 'items' | 'total'>,
+  defaultItemPrice = env.DEFAULT_ITEM_PRICE,
+): PricedOrder {
   if (input.items && input.items.length > 0) {
     const items = input.items.map((i) => ({
       name: i.name,
@@ -41,7 +45,10 @@ export function publishAfterCommit(events: OrderEventMessage[], outboxWritten: b
   if (outboxWritten) eventBus.outboxWritten.emit();
 }
 
-export async function canViewOrder(ctx: AuthContext, order: { id: string; customerId: string; restaurantId: string; assignedRiderId: string | null }): Promise<boolean> {
+export async function canViewOrder(
+  ctx: AuthContext,
+  order: { id: string; customerId: string; restaurantId: string; assignedRiderId: string | null },
+): Promise<boolean> {
   switch (ctx.role) {
     case 'admin':
       return true;
@@ -84,9 +91,33 @@ async function closeAssignment(tx: Tx, orderId: string, status: 'COMPLETED' | 'C
 }
 
 export const ordersService = {
-  async create(ctx: AuthContext, input: CreateOrderInput): Promise<{ order: OrderJson; replayed: boolean }> {
-    if (ctx.role !== 'customer' || !ctx.actorId) throw AppError.forbidden('Only customers can place orders', 'FORBIDDEN_ROLE');
+  /**
+   * Idempotent order creation. The idempotency record is inserted in the same
+   * transaction as the order; the UNIQUE (customer_id, key) index makes a
+   * concurrent duplicate block on the first insert and then fail, rolling back
+   * its own order. The loser then returns the winner's order.
+   */
+  async create(
+    ctx: AuthContext,
+    input: CreateOrderInput,
+    idempotencyKey: string,
+  ): Promise<{ order: OrderJson; replayed: boolean; statusCode: number }> {
+    if (ctx.role !== 'customer' || !ctx.actorId)
+      throw AppError.forbidden('Only customers can place orders', 'FORBIDDEN_ROLE');
     const customerId = ctx.actorId;
+    const fingerprint = requestFingerprint(input);
+
+    const replay = async () => {
+      const hit = await findIdempotentOrder(customerId, idempotencyKey, fingerprint);
+      if (!hit) return null;
+      const existing = await ordersRepository.findById(hit.orderId);
+      if (!existing) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+      return { order: presentOrder(existing), replayed: true, statusCode: hit.responseCode };
+    };
+
+    const earlier = await replay();
+    if (earlier) return earlier;
+
     const priced = priceOrder(input);
 
     const [restaurant, customer] = await Promise.all([
@@ -105,37 +136,49 @@ export const ordersService = {
     if (!delivery) throw AppError.validation('delivery location is required (delivery.lat, delivery.lng)');
 
     const events: OrderEventMessage[] = [];
-    const orderId = await withTransaction(async (tx) => {
-      events.length = 0;
-      const order = await tx.order.create({
-        data: {
-          customerId,
-          restaurantId: restaurant.id,
-          total: priced.total,
-          deliveryLat: delivery.lat,
-          deliveryLng: delivery.lng,
-          deliveryAddress: delivery.address,
-          notes: input.notes,
-          items: { create: priced.items },
-          payment: { create: { amount: priced.total } },
-        },
+    let orderId: string;
+    try {
+      orderId = await withTransaction(async (tx) => {
+        events.length = 0;
+        const order = await tx.order.create({
+          data: {
+            customerId,
+            restaurantId: restaurant.id,
+            total: priced.total,
+            deliveryLat: delivery.lat,
+            deliveryLng: delivery.lng,
+            deliveryAddress: delivery.address,
+            notes: input.notes,
+            items: { create: priced.items },
+            payment: { create: { amount: priced.total } },
+          },
+        });
+        events.push(
+          await recordOrderEvent(tx, {
+            orderId: order.id,
+            type: 'order.placed',
+            toStatus: 'PLACED',
+            actorRole: 'customer',
+            actorId: customerId,
+            payload: { total: priced.total },
+          }),
+        );
+        await tx.idempotencyRecord.create({
+          data: { customerId, key: idempotencyKey, requestHash: fingerprint, orderId: order.id, responseCode: 201 },
+        });
+        return order.id;
       });
-      events.push(
-        await recordOrderEvent(tx, {
-          orderId: order.id,
-          type: 'order.placed',
-          toStatus: 'PLACED',
-          actorRole: 'customer',
-          actorId: customerId,
-          payload: { total: priced.total },
-        }),
-      );
-      return order.id;
-    });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        const winner = await replay();
+        if (winner) return winner;
+      }
+      throw err;
+    }
     publishAfterCommit(events, false);
     const order = await ordersRepository.findById(orderId);
     if (!order) throw AppError.notFound('Order not found');
-    return { order: presentOrder(order), replayed: false };
+    return { order: presentOrder(order), replayed: false, statusCode: 201 };
   },
 
   async get(ctx: AuthContext, orderId: string): Promise<OrderJson> {
@@ -157,7 +200,11 @@ export const ordersService = {
     return orders.map(presentOrder);
   },
 
-  async transition(ctx: AuthContext, orderId: string, input: UpdateStatusInput): Promise<{ order: OrderJson; changed: boolean }> {
+  async transition(
+    ctx: AuthContext,
+    orderId: string,
+    input: UpdateStatusInput,
+  ): Promise<{ order: OrderJson; changed: boolean }> {
     const to = input.status;
     const events: OrderEventMessage[] = [];
     let outbox = false;
@@ -178,12 +225,19 @@ export const ordersService = {
           throw AppError.forbidden(`Role ${ctx.role} cannot move an order to ${to}`, 'FORBIDDEN_ROLE');
         }
         if (check.reason === 'CANCELLATION_NOT_ALLOWED') {
-          throw AppError.conflict(`Role ${ctx.role} cannot cancel an order in status ${from}`, 'CANCELLATION_NOT_ALLOWED', {
-            from,
-            to,
-          });
+          throw AppError.conflict(
+            `Role ${ctx.role} cannot cancel an order in status ${from}`,
+            'CANCELLATION_NOT_ALLOWED',
+            {
+              from,
+              to,
+            },
+          );
         }
-        throw AppError.conflict(`Illegal status transition ${from} -> ${to}`, 'INVALID_STATUS_TRANSITION', { from, to });
+        throw AppError.conflict(`Illegal status transition ${from} -> ${to}`, 'INVALID_STATUS_TRANSITION', {
+          from,
+          to,
+        });
       }
 
       const now = new Date();
@@ -202,7 +256,12 @@ export const ordersService = {
         case 'READY':
           data.readyAt = now;
           data.dispatchStatus = 'SEARCHING';
-          await writeOutbox(tx, { aggregateType: 'order', aggregateId: orderId, eventType: 'order.ready', payload: { orderId } });
+          await writeOutbox(tx, {
+            aggregateType: 'order',
+            aggregateId: orderId,
+            eventType: 'order.ready',
+            payload: { orderId },
+          });
           outbox = true;
           break;
         case 'PICKED_UP': {

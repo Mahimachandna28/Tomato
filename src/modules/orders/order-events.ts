@@ -43,7 +43,13 @@ export function toMessage(row: OrderEvent): OrderEventMessage {
 /** Enqueues durable async work in the same transaction (transactional outbox). */
 export async function writeOutbox(
   tx: Tx,
-  input: { aggregateType: string; aggregateId: string; eventType: string; payload?: Record<string, unknown>; delayMs?: number },
+  input: {
+    aggregateType: string;
+    aggregateId: string;
+    eventType: string;
+    payload?: Record<string, unknown>;
+    delayMs?: number;
+  },
 ): Promise<void> {
   await tx.outboxEvent.create({
     data: {

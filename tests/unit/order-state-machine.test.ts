@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { OrderStatus } from '@prisma/client';
-import { CANCELLABLE_FROM, TRANSITIONS, checkTransition, isLegalTransition } from '../../src/modules/orders/order-state-machine';
+import {
+  CANCELLABLE_FROM,
+  TRANSITIONS,
+  checkTransition,
+  isLegalTransition,
+} from '../../src/modules/orders/order-state-machine';
 
 const ALL: OrderStatus[] = ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'];
 
@@ -47,10 +52,19 @@ describe('order state machine', () => {
   it('applies the cancellation rules per role', () => {
     expect(CANCELLABLE_FROM.customer).toEqual(['PLACED']);
     expect(checkTransition('customer', 'PLACED', 'CANCELLED').ok).toBe(true);
-    expect(checkTransition('customer', 'ACCEPTED', 'CANCELLED')).toEqual({ ok: false, reason: 'CANCELLATION_NOT_ALLOWED' });
+    expect(checkTransition('customer', 'ACCEPTED', 'CANCELLED')).toEqual({
+      ok: false,
+      reason: 'CANCELLATION_NOT_ALLOWED',
+    });
     expect(checkTransition('restaurant', 'ACCEPTED', 'CANCELLED').ok).toBe(true);
-    expect(checkTransition('restaurant', 'READY', 'CANCELLED')).toEqual({ ok: false, reason: 'CANCELLATION_NOT_ALLOWED' });
-    expect(checkTransition('rider', 'PICKED_UP', 'CANCELLED')).toEqual({ ok: false, reason: 'CANCELLATION_NOT_ALLOWED' });
+    expect(checkTransition('restaurant', 'READY', 'CANCELLED')).toEqual({
+      ok: false,
+      reason: 'CANCELLATION_NOT_ALLOWED',
+    });
+    expect(checkTransition('rider', 'PICKED_UP', 'CANCELLED')).toEqual({
+      ok: false,
+      reason: 'CANCELLATION_NOT_ALLOWED',
+    });
     expect(checkTransition('admin', 'PICKED_UP', 'CANCELLED').ok).toBe(true);
   });
 });

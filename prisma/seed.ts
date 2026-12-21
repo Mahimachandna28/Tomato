@@ -9,7 +9,12 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 const CENTER = { lat: 28.6139, lng: 77.209 }; // New Delhi
 
-async function upsertUser(email: string, name: string, role: 'customer' | 'restaurant' | 'rider' | 'admin', hash: string) {
+async function upsertUser(
+  email: string,
+  name: string,
+  role: 'customer' | 'restaurant' | 'rider' | 'admin',
+  hash: string,
+) {
   return prisma.user.upsert({
     where: { email },
     update: {},
@@ -44,7 +49,11 @@ async function main(): Promise<void> {
 
   for (let i = 1; i <= 5; i++) {
     const user = await upsertUser(`rider${i}@tomato.local`, `Rider ${i}`, 'rider', hash);
-    await prisma.rider.upsert({ where: { userId: user.id }, update: {}, create: { userId: user.id, name: `Rider ${i}`, capacity: 2 } });
+    await prisma.rider.upsert({
+      where: { userId: user.id },
+      update: {},
+      create: { userId: user.id, name: `Rider ${i}`, capacity: 2 },
+    });
   }
 
   for (let i = 1; i <= 3; i++) {

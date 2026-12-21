@@ -7,7 +7,10 @@ import type { Tx } from '../../database/prisma';
  * "active_count < capacity" for the last slot. The CHECK constraint
  * riders_active_count_within_capacity is the final backstop.
  */
-export async function reserveRiderSlot(tx: Tx, riderId: string): Promise<{ activeCount: number; capacity: number } | null> {
+export async function reserveRiderSlot(
+  tx: Tx,
+  riderId: string,
+): Promise<{ activeCount: number; capacity: number } | null> {
   const rows = await tx.$queryRaw<{ active_count: number; capacity: number }[]>`
     UPDATE riders
        SET active_count = active_count + 1, updated_at = now()
