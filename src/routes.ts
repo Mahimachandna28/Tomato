@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRouter } from './modules/auth/auth.routes';
+import { evalRouter } from './modules/eval/eval.routes';
 import { ordersRouter } from './modules/orders/orders.routes';
 import { ridersRouter } from './modules/riders/riders.routes';
 import { supportRouter } from './modules/support/support.routes';
@@ -10,5 +11,6 @@ export function createApiRouter(): Router {
   api.use('/orders', ordersRouter);
   api.use('/riders', ridersRouter);
   api.use('/support', supportRouter);
+  api.use('/eval', evalRouter);
   return api;
 }
