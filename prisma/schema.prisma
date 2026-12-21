@@ -1,3 +1,8 @@
+// Tomato Live — normalized PostgreSQL schema.
+// Raw-SQL constraints that Prisma cannot express (CHECK constraints and
+// partial unique indexes) live in the migration SQL and are documented in
+// docs/database-design.md.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -5,4 +10,390 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  customer
+  restaurant
+  rider
+  admin
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum DispatchStatus {
+  NOT_STARTED
+  SEARCHING
+  OFFERED
+  NO_RIDER
+  ASSIGNED
+  CLOSED
+}
+
+enum RiderStatus {
+  OFFLINE
+  ONLINE
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentEventStatus {
+  PROCESSED
+  IGNORED
+  REJECTED
+}
+
+enum IdempotencyStatus {
+  COMPLETED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role
+  name         String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer   Customer?
+  restaurant Restaurant?
+  rider      Rider?
+
+  @@index([role])
+  @@map("users")
+}
+
+model Customer {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @unique @map("user_id") @db.Uuid
+  phone      String?
+  defaultLat Float?   @map("default_lat")
+  defaultLng Float?   @map("default_lng")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders             Order[]
+  idempotencyRecords IdempotencyRecord[]
+
+  @@map("customers")
+}
+
+model Restaurant {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  name        String
+  address     String?
+  lat         Float
+  lng         Float
+  /**
+   * Average preparation time, used by the ETA engine before READY.
+   */
+  prepMinutes Int      @default(15) @map("prep_minutes")
+  isOpen      Boolean  @default(true) @map("is_open")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([lat, lng])
+  @@map("restaurants")
+}
+
+/// Authoritative rider availability. Live coordinates live in Redis GEO;
+/// PostgreSQL holds capacity, reservation count and online/offline state.
+model Rider {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String      @unique @map("user_id") @db.Uuid
+  name        String
+  /**
+   * Maximum orders carried at once. CHECK capacity >= 1.
+   */
+  capacity    Int         @default(2)
+  /**
+   * Reserved slots = ACTIVE assignments. CHECK 0 <= active_count <= capacity.
+   */
+  activeCount Int         @default(0) @map("active_count")
+  status      RiderStatus @default(OFFLINE)
+  lastSeenAt  DateTime?   @map("last_seen_at") @db.Timestamptz(3)
+  lastLat     Float?      @map("last_lat")
+  lastLng     Float?      @map("last_lng")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  offers      DeliveryOffer[]
+  assignments RiderAssignment[]
+  orders      Order[]           @relation("OrderAssignedRider")
+
+  @@index([status, activeCount])
+  @@map("riders")
+}
+
+model Order {
+  id               String         @id @default(uuid()) @db.Uuid
+  customerId       String         @map("customer_id") @db.Uuid
+  restaurantId     String         @map("restaurant_id") @db.Uuid
+  status           OrderStatus    @default(PLACED)
+  total            Int
+  currency         String         @default("INR")
+  paymentStatus    PaymentStatus  @default(PENDING) @map("payment_status")
+  dispatchStatus   DispatchStatus @default(NOT_STARTED) @map("dispatch_status")
+  dispatchAttempts Int            @default(0) @map("dispatch_attempts")
+  deliveryLat      Float          @map("delivery_lat")
+  deliveryLng      Float          @map("delivery_lng")
+  deliveryAddress  String?        @map("delivery_address")
+  notes            String?
+  assignedRiderId  String?        @map("assigned_rider_id") @db.Uuid
+  /**
+   * Shared by two orders carried together (bonus batching).
+   */
+  batchId          String?        @map("batch_id") @db.Uuid
+  cancelReason     String?        @map("cancel_reason")
+  cancelledBy      Role?          @map("cancelled_by")
+  paidAt           DateTime?      @map("paid_at") @db.Timestamptz(3)
+  acceptedAt       DateTime?      @map("accepted_at") @db.Timestamptz(3)
+  readyAt          DateTime?      @map("ready_at") @db.Timestamptz(3)
+  assignedAt       DateTime?      @map("assigned_at") @db.Timestamptz(3)
+  pickedUpAt       DateTime?      @map("picked_up_at") @db.Timestamptz(3)
+  deliveredAt      DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt      DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer             Customer              @relation(fields: [customerId], references: [id])
+  restaurant           Restaurant            @relation(fields: [restaurantId], references: [id])
+  assignedRider        Rider?                @relation("OrderAssignedRider", fields: [assignedRiderId], references: [id])
+  items                OrderItem[]
+  payment              Payment?
+  paymentEvents        PaymentEvent[]
+  offers               DeliveryOffer[]
+  assignments          RiderAssignment[]
+  events               OrderEvent[]
+  idempotencyRecord    IdempotencyRecord?
+  delayClassifications DelayClassification[]
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([status, dispatchStatus])
+  @@index([assignedRiderId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  name      String
+  unitPrice Int      @map("unit_price")
+  quantity  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  orderId         String        @unique @map("order_id") @db.Uuid
+  amount          Int
+  currency        String        @default("INR")
+  status          PaymentStatus @default(PENDING)
+  provider        String        @default("mockpay")
+  providerEventId String?       @map("provider_event_id")
+  succeededAt     DateTime?     @map("succeeded_at") @db.Timestamptz(3)
+  failedAt        DateTime?     @map("failed_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+/// Every verified webhook delivery. The provider event id is the primary key,
+/// so a replayed or concurrently delivered event can only be inserted once.
+model PaymentEvent {
+  id                 String             @id @map("event_id")
+  type               String
+  orderId            String?            @map("order_id") @db.Uuid
+  amount             Int?
+  status             PaymentEventStatus
+  statusReason       String?            @map("status_reason")
+  signatureTimestamp Int                @map("signature_timestamp")
+  payload            Json
+  receivedAt         DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@map("payment_events")
+}
+
+model DeliveryOffer {
+  id               String      @id @default(uuid()) @db.Uuid
+  orderId          String      @map("order_id") @db.Uuid
+  riderId          String      @map("rider_id") @db.Uuid
+  status           OfferStatus @default(PENDING)
+  /**
+   * Set from PostgreSQL clock_timestamp() + OFFER_TTL; the only expiry authority.
+   */
+  expiresAt        DateTime    @map("expires_at") @db.Timestamptz(3)
+  distanceKm       Float?      @map("distance_km")
+  score            Float?
+  attempt          Int         @default(1)
+  /**
+   * When set, accepting forms a two-order batch with this already-assigned order.
+   */
+  batchWithOrderId String?     @map("batch_with_order_id") @db.Uuid
+  surgeLevel       Float?      @map("surge_level")
+  respondedAt      DateTime?   @map("responded_at") @db.Timestamptz(3)
+  responseReason   String?     @map("response_reason")
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider      Rider            @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  assignment RiderAssignment?
+
+  @@index([riderId, status])
+  @@index([orderId, status])
+  @@index([status, expiresAt])
+  @@map("delivery_offers")
+}
+
+/// Committed rider<->order assignment. Partial unique index guarantees at most
+/// one ACTIVE assignment per order (see migration).
+model RiderAssignment {
+  id         String           @id @default(uuid()) @db.Uuid
+  orderId    String           @map("order_id") @db.Uuid
+  riderId    String           @map("rider_id") @db.Uuid
+  offerId    String           @unique @map("offer_id") @db.Uuid
+  status     AssignmentStatus @default(ACTIVE)
+  batchId    String?          @map("batch_id") @db.Uuid
+  assignedAt DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  releasedAt DateTime?        @map("released_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider Rider         @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  offer DeliveryOffer @relation(fields: [offerId], references: [id])
+
+  @@index([riderId, status])
+  @@index([orderId])
+  @@map("rider_assignments")
+}
+
+/// Append-only order history. The BIGSERIAL id doubles as the SSE event id,
+/// which makes Last-Event-ID replay a simple "id > n" query.
+model OrderEvent {
+  id         BigInt       @id @default(autoincrement())
+  orderId    String       @map("order_id") @db.Uuid
+  type       String
+  fromStatus OrderStatus? @map("from_status")
+  toStatus   OrderStatus? @map("to_status")
+  actorRole  Role?        @map("actor_role")
+  actorId    String?      @map("actor_id")
+  payload    Json         @default("{}")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, id])
+  @@map("order_events")
+}
+
+/// Idempotency key scope is (customer_id, key).
+model IdempotencyRecord {
+  id           String            @id @default(uuid()) @db.Uuid
+  customerId   String            @map("customer_id") @db.Uuid
+  key          String
+  requestHash  String            @map("request_hash")
+  orderId      String            @unique @map("order_id") @db.Uuid
+  status       IdempotencyStatus @default(COMPLETED)
+  responseCode Int               @map("response_code")
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, key])
+  @@map("idempotency_records")
+}
+
+/// Transactional outbox: rows are written in the same transaction as the
+/// state change and relayed to BullMQ by the worker.
+model OutboxEvent {
+  id            BigInt       @id @default(autoincrement())
+  aggregateType String       @map("aggregate_type")
+  aggregateId   String       @map("aggregate_id")
+  eventType     String       @map("event_type")
+  payload       Json         @default("{}")
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  availableAt   DateTime     @default(now()) @map("available_at") @db.Timestamptz(3)
+  publishedAt   DateTime?    @map("published_at") @db.Timestamptz(3)
+  lastError     String?      @map("last_error")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@map("outbox_events")
+}
+
+/// Operational delay classifications produced by support / ops tooling.
+model DelayClassification {
+  id            String   @id @default(uuid()) @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  isLate        Boolean  @map("is_late")
+  primaryReason String   @map("primary_reason")
+  minutesLate   Int      @default(0) @map("minutes_late")
+  reasons       Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([primaryReason, createdAt])
+  @@index([orderId, createdAt])
+  @@map("delay_classifications")
 }
