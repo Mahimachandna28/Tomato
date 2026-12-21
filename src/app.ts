@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { env } from './config/env';
 import { httpLogger } from './middleware/http-logger';
+import { POLICIES, rateLimit } from './middleware/rate-limit';
 import { errorHandler, notFoundHandler } from './common/errors/error-handler';
 import { healthRouter } from './modules/health/health.routes';
 import { createApiRouter } from './routes';
@@ -42,7 +43,7 @@ export function createApp(): Express {
   app.use(express.json({ limit: '100kb' }));
 
   app.use(healthRouter);
-  app.use('/api', createApiRouter());
+  app.use('/api', rateLimit(POLICIES.general), createApiRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
