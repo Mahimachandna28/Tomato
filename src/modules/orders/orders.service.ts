@@ -6,6 +6,7 @@ import { eventBus, type OrderEventMessage } from '../../common/utils/event-bus';
 import { isUniqueViolation, prisma, withTransaction, type Tx } from '../../database/prisma';
 import { findIdempotentOrder, requestFingerprint } from './idempotency';
 import { releaseRiderSlot } from '../riders/rider-capacity';
+import { locationStore } from '../riders/location.store';
 import { recordOrderEvent, writeOutbox } from './order-events';
 import { checkTransition } from './order-state-machine';
 import { presentOrder, type OrderJson } from './orders.presenter';
@@ -209,9 +210,11 @@ export const ordersService = {
     const events: OrderEventMessage[] = [];
     let outbox = false;
 
+    let released: string | null = null;
     const changed = await withTransaction(async (tx) => {
       events.length = 0;
       outbox = false;
+      released = null;
       const row = await ordersRepository.lockById(tx, orderId);
       if (!row) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
       assertCanWrite(ctx, row);
@@ -293,6 +296,7 @@ export const ordersService = {
       }
 
       await tx.order.update({ where: { id: orderId }, data });
+      released = releasedRider;
       events.push(
         await recordOrderEvent(tx, {
           orderId,
@@ -311,6 +315,7 @@ export const ordersService = {
     });
 
     publishAfterCommit(events, outbox);
+    if (released) await locationStore.removeActiveOrder(released, orderId).catch(() => undefined);
     const order = await ordersRepository.findById(orderId);
     if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
     return { order: presentOrder(order), changed };
