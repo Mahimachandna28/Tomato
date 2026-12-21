@@ -7,8 +7,20 @@ import { errorHandler, notFoundHandler } from './common/errors/error-handler';
 import { healthRouter } from './modules/health/health.routes';
 import { createApiRouter } from './routes';
 import { paymentsWebhookRouter } from './modules/payments/payments.routes';
+import { eventBus } from './common/utils/event-bus';
+import { kickOutboxRelay } from './queues/outbox-relay';
+
+let subscribersRegistered = false;
+/** After-commit subscribers for the API process (registered once per process). */
+function registerApiSubscribers(): void {
+  if (subscribersRegistered) return;
+  subscribersRegistered = true;
+  // Publish outbox rows immediately after commit; the worker poll loop is the safety net.
+  eventBus.outboxWritten.subscribe(() => kickOutboxRelay());
+}
 
 export function createApp(): Express {
+  registerApiSubscribers();
   const app = express();
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) app.set('trust proxy', 1);

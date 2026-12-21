@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { prisma } from './database/prisma';
 import { closeRedisClients } from './database/redis';
 import { registerShutdown } from './common/utils/shutdown';
+import { closeQueues } from './queues/queues';
 
 async function main(): Promise<void> {
   const app = createApp();
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
         server.closeIdleConnections();
         setTimeout(() => server.closeAllConnections(), 5_000).unref();
       }),
+    () => closeQueues(),
     () => closeRedisClients(),
     () => prisma.$disconnect(),
   ]);
