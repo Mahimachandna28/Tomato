@@ -131,7 +131,7 @@ export async function riderApp(page, user) {
       h(
         'p',
         { class: 'muted small' },
-        'While online, this page sends a GPS ping every 2 s and moves you toward your current pickup or drop-off.',
+        'While online, this page sends a GPS ping every 5 s and moves you toward your current pickup or drop-off.',
       ),
     );
   }

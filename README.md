@@ -121,7 +121,7 @@ The API also serves a browser app at **http://localhost:3000/**. It is plain ES 
 |---|---|---|
 | Customer | `#/` | browse restaurants, search dishes, fill a cart, place an order (with an `Idempotency-Key`), pay, then track it live: map, rider GPS, ETA, timeline, event feed, and the support chat |
 | Restaurant | `#/kitchen` | order board: accept paid orders, mark them ready, watch dispatch find a rider |
-| Rider | `#/rider` | go online (the page sends simulated GPS every 2 s and drives toward the pickup or drop-off), get offers with a 30 s countdown, accept or decline, confirm pickup and delivery |
+| Rider | `#/rider` | go online (the page sends simulated GPS every 5 s and drives toward the pickup or drop-off), get offers with a 30 s countdown, accept or decline, confirm pickup and delivery |
 | Admin | `#/admin` | live counts, recent orders (click to track), online riders on a map, stored delay classifications, health |
 
 To try the whole flow, open three browser windows (or one normal and two private ones): a rider who goes online, a customer who orders from **Spice Route** and pays, and **Spice Route**'s kitchen (`restaurant1@tomato.local`), which accepts the order and marks it ready.
@@ -135,7 +135,7 @@ Notes:
 
 ## Deployment
 
-**Cloudflare (free plan, recommended).** The whole app runs as one Worker: the web app via Workers Static Assets, the API on Hono, state in D1, a Durable Object that serializes dispatch, Queues for dispatch jobs, DO alarms for the 30 s offer expiry, and a per-minute Cron Trigger for offline riders. Nothing sleeps and the target cost is ₹0. Code, tests and Wrangler config are in [`cloudflare/`](cloudflare); architecture, free-tier limits and steps are in [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+**Cloudflare (free plan, recommended).** Live at **https://tomato-live.mahimachandna28.workers.dev** (web app, `/api`, `/docs`). The whole app runs as one Worker: the web app and Swagger UI embedded in the bundle, the API on Hono, state in D1, a Durable Object that serializes dispatch, Queues for dispatch jobs, DO alarms for the 30 s offer expiry, and a per-minute Cron Trigger for offline riders. Nothing sleeps and the target cost is ₹0. Code, tests and Wrangler config are in [`cloudflare/`](cloudflare); architecture, free-tier limits and steps are in [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
 
 ```bash
 cd cloudflare && npm ci && npm test && npm run deploy
