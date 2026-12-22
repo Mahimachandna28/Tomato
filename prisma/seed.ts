@@ -14,10 +14,11 @@ async function upsertUser(
   name: string,
   role: 'customer' | 'restaurant' | 'rider' | 'admin',
   hash: string,
+  resetPassword = false,
 ) {
   return prisma.user.upsert({
     where: { email },
-    update: {},
+    update: resetPassword ? { passwordHash: hash } : {},
     create: { email, name, role, passwordHash: hash },
   });
 }
@@ -25,7 +26,14 @@ async function upsertUser(
 async function main(): Promise<void> {
   const hash = await bcrypt.hash('Password123!', 10);
 
-  await upsertUser('admin@tomato.local', 'Ops Admin', 'admin', hash);
+  // Public deployments: set SEED_ADMIN_PASSWORD so the admin login is not the
+  // published demo password. Customer/restaurant/rider demo logins stay public.
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (adminPassword !== undefined && adminPassword.length < 12) {
+    throw new Error('SEED_ADMIN_PASSWORD must be at least 12 characters');
+  }
+  const adminHash = adminPassword ? await bcrypt.hash(adminPassword, 10) : hash;
+  await upsertUser('admin@tomato.local', 'Ops Admin', 'admin', adminHash, Boolean(adminPassword));
 
   const restaurants = [
     { name: 'Spice Route', dLat: 0.004, dLng: 0.003 },
@@ -65,7 +73,11 @@ async function main(): Promise<void> {
     });
   }
 
-  console.log('Seed complete. Login with <role><n>@tomato.local / Password123! (admin@tomato.local for admin).');
+  console.log(
+    `Seed complete. Login with <role><n>@tomato.local / Password123!${
+      adminPassword ? ' (admin@tomato.local uses SEED_ADMIN_PASSWORD).' : ' (admin@tomato.local for admin).'
+    }`,
+  );
 }
 
 main()
