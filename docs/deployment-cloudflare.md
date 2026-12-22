@@ -146,6 +146,7 @@ reset at 00:00 UTC. Nothing is billed on the Free plan.
 | `RIDER_OFFLINE_AFTER_SECONDS` | var | `60` |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var | `300` |
 | `PASSWORD_PBKDF2_ITERATIONS` | var | `20000` |
+| `CORS_ORIGINS` | var | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
 
 Plain variables live in `cloudflare/wrangler.jsonc`. Secrets are set with
 `wrangler secret put` and are never committed. `/ready` reports `secrets: fail`
@@ -202,7 +203,7 @@ The Worker imports shared modules from `../src` and Swagger UI from the root
 ```bash
 cd cloudflare
 npm ci
-npm test                      # 39 tests inside workerd: real D1, DO, queue, alarms
+npm test                      # 40 tests inside workerd: real D1, DO, queue, alarms
 npm run db:migrate:local
 node scripts/seed-sql.mjs > .seed.sql && npx wrangler d1 execute DB --local --file .seed.sql
 printf 'JWT_SECRET=%s\nPAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test\n' "$(openssl rand -hex 32)" > .dev.vars
@@ -273,3 +274,23 @@ It checks, on production:
    the map, delay classifications, and the D1/coordinator/secrets health chips.
 
 No browser console errors were recorded.
+
+**Frontend ↔ backend connection** (re-checked after the CORS change, Playwright network
+log of the deployed frontend):
+
+- The frontend is served from the API's own origin. `assets/config.js` sets
+  `API_BASE = ''`, so every call is a relative `/api/...` request to the production
+  Worker. All 79 API requests in the four-role run went to
+  `https://tomato-live.mahimachandna28.workers.dev`; all returned 2xx.
+- JWT: login responses return a token, which the app keeps in `localStorage`
+  (`tomato.session`). Every later request sends `Authorization: Bearer <JWT>`, and
+  the tracking EventSource sends `?access_token=<JWT>`.
+- Tracking: one `GET /api/orders/:id/track` request → `200 text/event-stream`. The
+  customer's browser received `snapshot`, `payment`, `status` ×3, `eta` ×4,
+  `dispatch`, `rider_assigned`, `location`, `delivered` and `end` events.
+- CORS: `CORS_ORIGINS` is the production origin and methods are GET/POST. A
+  preflight from the app's origin gets
+  `Access-Control-Allow-Origin: https://tomato-live.mahimachandna28.workers.dev`; a
+  preflight from any other origin gets no `Access-Control-Allow-Origin`, so browsers
+  block it. Server-to-server callers (evaluator scripts, the payment provider) do
+  not use CORS and are unaffected.

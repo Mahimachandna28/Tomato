@@ -82,3 +82,25 @@ describe('auth', () => {
     expect(r.body.error.code).toBe('ROUTE_NOT_FOUND');
   });
 });
+
+describe('CORS', () => {
+  it('allows only the configured origin and GET/POST', async () => {
+    const pre = (origin: string) =>
+      call('OPTIONS', '/api/orders', {
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key',
+        },
+      });
+    const ok = await pre('https://tomato-live.mahimachandna28.workers.dev');
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('Access-Control-Allow-Origin')).toBe('https://tomato-live.mahimachandna28.workers.dev');
+    expect(ok.headers.get('Access-Control-Allow-Methods')).toBe('GET,POST,OPTIONS');
+    expect(ok.headers.get('Access-Control-Allow-Headers')).toContain('Idempotency-Key');
+    const bad = await pre('https://evil.example');
+    expect(bad.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    const get = await call('GET', '/health', { headers: { Origin: 'https://evil.example' } });
+    expect(get.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+});

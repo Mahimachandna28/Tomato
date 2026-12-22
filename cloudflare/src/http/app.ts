@@ -71,6 +71,7 @@ export function createApp() {
             .filter(Boolean);
     return cors({
       origin: list,
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Signature', 'X-Eval-Key', 'Last-Event-ID'],
       exposeHeaders: ['Idempotent-Replayed'],
       maxAge: 600,
