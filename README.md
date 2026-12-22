@@ -9,6 +9,7 @@ A backend for food delivery dispatch and real-time order tracking. Customers pla
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
 - [Local development](#local-development)
+- [Web app](#web-app)
 - [Configuration](#configuration)
 - [Tests](#tests)
 - [Simulation](#simulation)
@@ -58,7 +59,7 @@ docker compose up --build
 
 This starts `postgres`, `redis`, a one-shot `migrate` job (`prisma migrate deploy`), `api` on port 3000 and `worker` (health and metrics on 3001).
 
-- API: http://localhost:3000 — Swagger UI: http://localhost:3000/docs — OpenAPI JSON: http://localhost:3000/openapi.json
+- Web app: http://localhost:3000/ — API: http://localhost:3000/api — Swagger UI: http://localhost:3000/docs — OpenAPI JSON: http://localhost:3000/openapi.json
 - Health: `GET /health` (liveness), `GET /ready` (PostgreSQL + Redis), `GET /metrics` (Prometheus)
 
 > The Compose file validates with `docker compose config`, but the image build was not run in the environment where this project was developed (no Docker daemon). See [docs/evaluation-matrix.md](docs/evaluation-matrix.md).
@@ -83,10 +84,10 @@ npm run db:migrate
 npm run db:seed
 ```
 
-Start the API and the worker in two terminals:
+Start the API and the worker in two terminals. `EVAL_MODE=true` turns on the demo payment button in the web app:
 
 ```bash
-npm run dev
+EVAL_MODE=true npm run dev
 ```
 
 ```bash
@@ -110,6 +111,26 @@ npm run start:worker
 ```
 
 Both processes shut down gracefully on SIGTERM/SIGINT. The API sends `event: shutdown` with `{"reconnect":true}` to SSE clients, stops accepting connections, then closes its queues, Redis and PostgreSQL. The worker drains in-flight jobs before it exits.
+
+## Web app
+
+The API also serves a browser app at **http://localhost:3000/**. It is plain ES modules in `web/`, with no build step and nothing loaded from other sites. One page covers all four roles; sign in with a one-click demo account (after `npm run db:seed`):
+
+| Role | Screen | What you can do |
+|---|---|---|
+| Customer | `#/` | browse restaurants, search dishes, fill a cart, place an order (with an `Idempotency-Key`), pay, then track it live: map, rider GPS, ETA, timeline, event feed, and the support chat |
+| Restaurant | `#/kitchen` | order board: accept paid orders, mark them ready, watch dispatch find a rider |
+| Rider | `#/rider` | go online (the page sends simulated GPS every 2 s and drives toward the pickup or drop-off), get offers with a 30 s countdown, accept or decline, confirm pickup and delivery |
+| Admin | `#/admin` | live counts, recent orders (click to track), online riders on a map, stored delay classifications, health |
+
+To try the whole flow, open three browser windows (or one normal and two private ones): a rider who goes online, a customer who orders from **Spice Route** and pays, and **Spice Route**'s kitchen (`restaurant1@tomato.local`), which accepts the order and marks it ready.
+
+Notes:
+
+- **Payments in the web app** use `POST /api/eval/payments/:orderId/succeed`, which only exists when `EVAL_MODE=true`. The server builds a `payment.succeeded` event, signs it with `PAYMENT_WEBHOOK_SECRET` and runs it through the same verification and handler as the real webhook. Start the API with `EVAL_MODE=true` (for Compose: `EVAL_MODE=true docker compose up`). With it off, pay by sending a signed webhook.
+- Menus are a fixed demo catalogue chosen per restaurant in the browser (`web/assets/menu.js`), because the API stores items on each order rather than in a menu table.
+- Live tracking uses `EventSource` on `/api/orders/:id/track?access_token=…`, so it reconnects and replays missed events by itself.
+- The page is served with a strict CSP (`script-src 'self'`, `connect-src 'self'`, no inline scripts or styles), and all API data is inserted as text, never as HTML.
 
 ## Configuration
 
@@ -223,7 +244,9 @@ All endpoints are under `/api`. Every error has the same shape:
 | `POST /api/payments/webhook` | payment provider | `X-Signature: t=…,v1=…`, idempotent by event id |
 | `POST /api/support/ask` | customer / admin | grounded AI with backend tools |
 | `GET /api/support/delays` | admin | stored delay classifications |
+| `GET /api/restaurants` | any signed-in user | restaurant directory |
 | `POST /api/eval/actors` | eval harness | only when `EVAL_MODE=true` |
+| `POST /api/eval/payments/:orderId/succeed` | customer (own order) / admin | demo payment; only when `EVAL_MODE=true` |
 
 Full reference: [docs/api.md](docs/api.md), and the interactive version at `/docs`.
 
@@ -245,6 +268,7 @@ src/
   gateways/                 SSE gateway
   docs/openapi.ts           OpenAPI 3 specification
 prisma/                     schema, migrations (CHECKs, partial indexes), seed
+web/                        browser app (index.html + ES modules in assets/)
 scripts/simulate.ts         HTTP load simulation
 tests/                      unit · integration · concurrency
 docs/                       design documents and evaluation matrix

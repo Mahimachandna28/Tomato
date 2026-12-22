@@ -38,8 +38,11 @@ Interactive documentation: **`/docs`** (Swagger UI); machine-readable spec: **`/
 | `GET /api/riders/nearby?lat=&lng=&radius_km=` | admin | online riders near a point |
 | `POST /api/support/ask` | customer / admin | grounded support answer |
 | `GET /api/support/delays` | admin | stored delay classifications |
+| `GET /api/restaurants` | any | restaurant directory (`{"restaurants":[…]}`) |
 | `POST /api/eval/actors` | eval (EVAL_MODE) | bulk test actors with JWTs |
+| `POST /api/eval/payments/:orderId/succeed` | customer owner / admin (EVAL_MODE) | demo payment provider for the web app |
 | `GET /health`, `/ready`, `/metrics` | public | liveness, readiness, Prometheus |
+| `GET /`, `/assets/*` | public | web app (static) |
 
 ## Orders
 
@@ -188,6 +191,16 @@ Only when `EVAL_MODE=true` (otherwise `404 ROUTE_NOT_FOUND`); if `EVAL_API_KEY` 
 ```
 
 Actors are real rows created in one transaction; tokens are normal JWTs (TTL `EVAL_TOKEN_TTL`). Riders are put online in Redis GEO within ~1.5 km of `near`, restaurants within ~1 km, customers (default delivery points) within ~3 km. Limits: riders ≤ 1000, restaurants ≤ 500, customers ≤ 1000, capacity 1–10; at least one actor.
+
+## Demo payments — `POST /api/eval/payments/:orderId/succeed`
+
+Only when `EVAL_MODE=true` (otherwise `404 ROUTE_NOT_FOUND`). The customer who owns the order (or an admin) calls it with no body. The server acts as the payment provider: it builds `{"id":"evt_demo_<uuid>","type":"payment.succeeded","data":{"order_id","amount":<order total>}}`, signs it with `PAYMENT_WEBHOOK_SECRET`, verifies the signature and passes it to the same handler as `POST /api/payments/webhook`. The event is recorded in `payment_events` like any other.
+
+```json
+{"event_id": "evt_demo_…", "status": "processed", "payment_status": "SUCCEEDED", "order_status": "PLACED"}
+```
+
+Calling it again for a paid order returns `{"status": "ignored", …}`. Errors: `401`, `403 FORBIDDEN_OWNERSHIP`, `404 ORDER_NOT_FOUND`.
 
 ## Rate limits
 

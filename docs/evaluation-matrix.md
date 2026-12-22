@@ -4,7 +4,7 @@ Status values: **PASS** (backed by an automated test or a recorded run named und
 
 All integration and concurrency tests run against **real PostgreSQL 16 and Redis 7** (database `tomato_test`, Redis logical DB 15). Nothing is faked except the LLM itself in the support tool-loop tests, where a scripted provider stands in for the model; the tools it calls are the real backend tools. Run everything with `npm test` (subsets: `npm run test:unit`, `test:integration`, `test:concurrency`).
 
-Latest full run: `npm test` → **31 test files, 174 tests, all passed**; `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build` all exited 0.
+Latest full run: `npm test` → **32 test files, 181 tests, all passed**; `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build` all exited 0.
 
 Test names below are quoted exactly as they appear in the files (`file › test name`).
 
@@ -66,7 +66,7 @@ Test names below are quoted exactly as they appear in the files (`file › test 
 
 | # | Scenario | Status | Evidence |
 |---|---|---|---|
-| 1 | 100 riders, 300 orders | PASS | `concurrency/load.test.ts` › delivers every order with no double assignment and no capacity violation. Real API + real BullMQ workers; 30 s offers shortened to 2 s so that expiry is exercised; every 10th rider ignores offers; every accept is sent twice; invariants checked on every tick. Latest run: 300/300 delivered in 15.2 s, 122 offers expired and re-dispatched, 59 offers deliberately ignored, 36 late accepts refused with `OFFER_EXPIRED` |
+| 1 | 100 riders, 300 orders | PASS | `concurrency/load.test.ts` › delivers every order with no double assignment and no capacity violation. Real API + real BullMQ workers; 30 s offers shortened to 2 s so that expiry is exercised; every 10th rider ignores offers; every accept is sent twice; invariants checked on every tick. Latest run: 300/300 delivered in 12.1 s, 66 offers expired and re-dispatched, 79 offers deliberately ignored, 22 late accepts refused with `OFFER_EXPIRED` |
 | 2 | Two riders accept the same order | PASS | `concurrency/acceptance-race.test.ts` › two riders accepting the same order: exactly one assignment (even if two offers existed) |
 | 3 | One rider accepting multiple offers | PASS | `concurrency/acceptance-race.test.ts` › one rider accepting 6 offers simultaneously never exceeds capacity 2; › the same offer accepted 15 times in parallel yields one assignment |
 | 4 | Two workers on the same dispatch job | PASS | `concurrency/dispatch-workers.test.ts` › 20 concurrent executions of the same dispatch job create exactly one offer; › two independent BullMQ workers consuming duplicate jobs produce one offer per order |
@@ -99,4 +99,4 @@ Test names below are quoted exactly as they appear in the files (`file › test 
 | Production runtime layout | PASS | Manual check on a clean copy of the repository: `npm ci`, `npm run build`, `npm ci --omit=dev`, `npx prisma migrate deploy` on an empty database, then `node dist/server.js` + `node dist/worker.js`: `/ready` ok, worker `/health` ok, `/docs` 200, `POST /api/eval/actors` 201, both processes exited 0 on SIGTERM |
 | Dockerfile + docker-compose (api, worker, postgres, redis) | NOT VERIFIED | `docker compose config` validates, but no Docker daemon was available, so `docker build` and `docker compose up` were never run |
 | Live LLM provider (Anthropic / OpenAI-compatible) | NOT VERIFIED | No API key was available. The tool loop, grounding guard and fallbacks are tested with a scripted provider (`integration/support.test.ts`); the Anthropic adapter type-checks against the official SDK but no request was sent to a real model |
-| Optional frontend | NOT VERIFIED | Not built; the deliverable is the backend |
+| Optional frontend (customer, restaurant, rider and admin web app at `/`) | PASS | `integration/web-app.test.ts` › serves the single-page app at / with a strict self-only CSP; › serves every module the app imports, and nothing outside web/assets; › GET /api/restaurants lists restaurants for signed-in users only; › demo payment signs and applies a real payment.succeeded event for the order owner; › demo payment enforces ownership and roles; › demo payment does not exist when EVAL_MODE is off. Plus a recorded headless-Chromium run against the real API and worker, with four separate sessions: customer orders and pays → restaurant accepts and marks ready → rider gets the offer and accepts → customer's map follows the rider's live GPS → pickup → delivery → support answer. Zero console errors. This browser run is a manual script, not part of `npm test` |
