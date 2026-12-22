@@ -178,3 +178,23 @@ describe('platform endpoints', () => {
     expect(docs.body).toContain('swagger-ui');
   });
 });
+
+describe('web app (served by the Worker)', () => {
+  it('serves index.html, assets with CSP, SPA fallback, and 404 for missing files', async () => {
+    const home = await call('GET', '/');
+    expect(home.status).toBe(200);
+    expect(home.headers.get('Content-Type')).toContain('text/html');
+    expect(home.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
+    expect(String(home.body)).toContain('assets/app.js');
+    const js = await call('GET', '/assets/config.js');
+    expect(js.status).toBe(200);
+    expect(js.headers.get('Content-Type')).toContain('javascript');
+    expect(String(js.body)).toContain("API_BASE = ''");
+    const spa = await call('GET', '/track/some-order');
+    expect(spa.status).toBe(200);
+    expect(String(spa.body)).toContain('assets/app.js');
+    expect((await call('GET', '/assets/nope.js')).status).toBe(404);
+    expect((await call('GET', '/swagger/swagger-ui-bundle.js')).status).toBe(200);
+    expect((await call('GET', '/api/unknown')).body.error.code).toBe('ROUTE_NOT_FOUND');
+  });
+});

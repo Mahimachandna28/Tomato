@@ -11,7 +11,8 @@ export interface DispatchJob {
 /** Worker bindings (wrangler.jsonc) and secrets (`wrangler secret put`). */
 export interface Env {
   DB: D1Database;
-  ASSETS: Fetcher;
+  /** Workers Static Assets binding; when absent the Worker serves its embedded copy. */
+  ASSETS?: Fetcher;
   COORDINATOR: DurableObjectNamespace<DispatchCoordinator>;
   DISPATCH_QUEUE: Queue<DispatchJob>;
 

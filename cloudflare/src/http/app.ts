@@ -35,6 +35,7 @@ import {
   type AppEnv,
 } from './context';
 import { AppError, errorBody, parse, unwrap } from './errors';
+import { serveStatic } from './static';
 
 const orderId = uuidParam('order id');
 const riderId = uuidParam('rider id');
@@ -325,7 +326,14 @@ export function createApp() {
   });
 
   // -------------------------------------------------------------------- errors
-  app.notFound((c) => c.json(errorBody('ROUTE_NOT_FOUND', `Route ${c.req.method} ${c.req.path} not found`), 404));
+  app.notFound(async (c) => {
+    if (!c.req.path.startsWith('/api/')) {
+      if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
+      const res = serveStatic(c.req.raw);
+      if (res) return res;
+    }
+    return c.json(errorBody('ROUTE_NOT_FOUND', `Route ${c.req.method} ${c.req.path} not found`), 404);
+  });
   app.onError((err, c) => {
     if (err instanceof AppError || (err as { name?: string }).name === 'AppError') {
       const e = err as AppError;

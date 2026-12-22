@@ -10,21 +10,19 @@
   "workers_dev": true,
   "preview_urls": false,
 
-  // Web app (built by scripts/build-web.mjs from ../web). The Worker runs
-  // first only for API, docs and health paths; everything else is a static
-  // file, with index.html as the SPA fallback.
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/docs", "/docs/*", "/openapi.json", "/health", "/ready", "/metrics"]
-  },
+  // Web app: scripts/build-web.mjs builds ../web into public/ and embeds it in
+  // src/generated/static-assets.ts, which the Worker serves (same origin as the
+  // API, SPA fallback, strict CSP). To use Workers Static Assets instead, add:
+  //   "assets": { "directory": "./public", "binding": "ASSETS",
+  //               "not_found_handling": "single-page-application",
+  //               "run_worker_first": ["/api/*", "/docs", "/docs/*", "/openapi.json", "/health", "/ready", "/metrics"] }
+  // and the Worker hands non-API paths to that binding.
 
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "tomato-live",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "0b065964-386b-496b-9fa0-7fe7cb5c6b6b",
       "migrations_dir": "migrations"
     }
   ],

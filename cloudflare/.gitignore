@@ -5,3 +5,4 @@ public/
 .dev.vars.*
 .seed.sql
 *.log
+src/generated/
