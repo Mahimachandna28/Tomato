@@ -35,7 +35,8 @@ const CAPACITY = num('capacity', 2);
 const TIMEOUT_S = num('timeout', 240);
 const SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'whsec_aiopen_r2_test';
 const CENTER = { lat: 28.6139, lng: 77.209 };
-const TICK_MS = 1000;
+const TICK_MS = num('tick_ms', 1000); // rider movement / offer poll interval
+const PING_MS = num('ping_ms', 1000); // rider GPS ping interval (the app pings every 5000)
 const STEP_KM = 0.25; // rider movement per tick (sped-up clock)
 
 // ------------------------------------------------------------------ http
@@ -98,6 +99,10 @@ function jitter(p: Pt, kmRadius: number): Pt {
   return { lat: p.lat + (r * Math.cos(t)) / 111.32, lng: p.lng + (r * Math.sin(t)) / (111.32 * Math.cos(rad(p.lat))) };
 }
 
+const LATE_ACCEPT_RATE = num('late_accept_rate', 0.03);
+const DUP_ACCEPT_RATE = num('dup_accept_rate', 0.1);
+const lateStats = { attempted: 0, rejected410: 0, other: {} as Record<number, number> };
+const dupAcceptStats = { bursts: 0 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pct = (xs: number[], p: number) => {
   if (xs.length === 0) return null;
@@ -127,6 +132,7 @@ interface Rider {
   pos: Pt;
   jobs: Job[];
   busy: boolean;
+  lastPing?: number;
 }
 interface OrderTrack {
   id: string;
@@ -188,7 +194,10 @@ async function main() {
     const job = r.jobs[0];
     if (job) r.pos = stepToward(r.pos, job.picked ? job.dropoff : job.pickup, STEP_KM);
     else r.pos = stepToward(r.pos, jitter(CENTER, 1.5), STEP_KM / 4);
-    await http('POST', `/api/riders/${r.id}/location`, { token: r.token, body: r.pos });
+    if (!r.lastPing || Date.now() - r.lastPing >= PING_MS) {
+      r.lastPing = Date.now();
+      await http('POST', `/api/riders/${r.id}/location`, { token: r.token, body: r.pos });
+    }
 
     // Arrived at the restaurant: pick up every job from it that is READY.
     for (const j of r.jobs) {
@@ -224,7 +233,7 @@ async function main() {
 
     // Offers.
     const res = await http('GET', `/api/riders/${r.id}/offers`, { token: r.token });
-    for (const o of (res.body?.offers ?? []) as { offer_id: string; order_id: string }[]) {
+    for (const o of (res.body?.offers ?? []) as { offer_id: string; order_id: string; expires_in_ms: number }[]) {
       if (offerStats.seen.has(o.offer_id)) continue;
       offerStats.seen.add(o.offer_id);
       if (Math.random() < 0.05) {
@@ -232,7 +241,31 @@ async function main() {
         if (rej.status === 200) offerStats.rejected++;
         continue;
       }
-      const acc = await http('POST', `/api/riders/${r.id}/offers/${o.offer_id}/accept`, { token: r.token });
+      // ~3% of riders answer too late: the offer must have expired (410).
+      if (Math.random() < LATE_ACCEPT_RATE) {
+        await sleep(Math.max(0, o.expires_in_ms) + 1500);
+        const late = await http('POST', `/api/riders/${r.id}/offers/${o.offer_id}/accept`, { token: r.token });
+        lateStats.attempted++;
+        if (late.status === 410) lateStats.rejected410++;
+        else {
+          lateStats.other[late.status] = (lateStats.other[late.status] ?? 0) + 1;
+          if (late.status === 200) violations.push(`late accept of offer ${o.offer_id} succeeded`);
+        }
+        continue;
+      }
+      // ~10% of accepts are sent three times at once (double tap / client retry).
+      const copies = Math.random() < DUP_ACCEPT_RATE ? 3 : 1;
+      const replies = await Promise.all(
+        Array.from({ length: copies }, () =>
+          http('POST', `/api/riders/${r.id}/offers/${o.offer_id}/accept`, { token: r.token }),
+        ),
+      );
+      if (copies > 1) {
+        dupAcceptStats.bursts++;
+        const ids = new Set(replies.filter((x) => x.status === 200).map((x) => x.body.assignment_id));
+        if (ids.size > 1) violations.push(`offer ${o.offer_id}: ${ids.size} assignments from concurrent accepts`);
+      }
+      const acc = replies.find((x) => x.status === 200) ?? replies[0]!;
       if (acc.status === 200) {
         offerStats.accepted++;
         const t = orders.get(o.order_id);
@@ -411,6 +444,7 @@ async function main() {
       ready_to_assigned: {
         p50: pct(readyToAssigned, 50),
         p95: pct(readyToAssigned, 95),
+        p99: pct(readyToAssigned, 99),
         max: pct(readyToAssigned, 100),
       },
       ready_to_delivered: { p50: pct(readyToDelivered, 50), p95: pct(readyToDelivered, 95) },
@@ -421,6 +455,8 @@ async function main() {
       accepted: offerStats.accepted,
       rejected_by_rider: offerStats.rejected,
       accept_refused: Object.fromEntries(offerStats.refused),
+      late_accepts_after_expiry: lateStats,
+      concurrent_accept_bursts: dupAcceptStats.bursts,
     },
     payments: webhookStats,
     idempotency: idemStats,

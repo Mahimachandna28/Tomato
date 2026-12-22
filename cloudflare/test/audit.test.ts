@@ -209,3 +209,46 @@ describe('order state under concurrency', () => {
     expect(ev!.n).toBe(1);
   });
 });
+
+describe('dispatch queue consumer (concurrent batch handling)', () => {
+  it('duplicate messages in one batch, handled concurrently, create one offer per order and ack every message', async () => {
+    await parkAllRiders();
+    const a = await actors({ riders: 4, restaurants: 1, customers: 1 });
+    const orders = [];
+    for (let i = 0; i < 3; i++) orders.push(await readyOrder(a));
+    // let the normal order_ready dispatch settle, then clear its offers to start clean
+    await sleep(800);
+    await db()
+      .prepare(
+        `UPDATE delivery_offers SET status = 'CANCELLED', response_reason = 'test' WHERE status = 'PENDING' AND order_id IN (?, ?, ?)`,
+      )
+      .bind(orders[0]!.id, orders[1]!.id, orders[2]!.id)
+      .run();
+    const acked: string[] = [];
+    const retried: string[] = [];
+    const messages = orders.flatMap((o) =>
+      Array.from({ length: 4 }, (_, k) => {
+        const id = `${o.id}-${k}`;
+        return {
+          id,
+          timestamp: new Date(),
+          attempts: 1,
+          body: { job_id: crypto.randomUUID(), order_id: o.id, trigger: 'retry' as const, attempt: 1 },
+          ack: () => acked.push(id),
+          retry: () => retried.push(id),
+        };
+      }),
+    );
+    const worker = (await import('../src/index')).default;
+    await worker.queue!({ queue: 'tomato-dispatch', messages, ackAll() {}, retryAll() {} } as never, env as never);
+    expect(retried).toEqual([]);
+    expect(acked.sort()).toEqual(messages.map((m) => m.id).sort());
+    for (const o of orders) {
+      const n = await db()
+        .prepare("SELECT count(*) AS n FROM delivery_offers WHERE order_id = ? AND status = 'PENDING'")
+        .bind(o.id)
+        .first<{ n: number }>();
+      expect(n!.n).toBe(1);
+    }
+  });
+});

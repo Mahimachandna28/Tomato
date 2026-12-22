@@ -1,5 +1,5 @@
 import { coordinator } from './dispatch/coordinator';
-import { loadConfig, type DispatchJob, type Env } from './env';
+import { loadConfig, type Config, type DispatchJob, type Env } from './env';
 import { createApp } from './http/app';
 import { unwrap } from './http/errors';
 import { log } from './lib/log';
@@ -21,40 +21,10 @@ export default {
    */
   async queue(batch: MessageBatch<DispatchJob>, env: Env): Promise<void> {
     const conf = loadConfig(env);
-    for (const msg of batch.messages) {
-      const job = msg.body;
-      try {
-        const seen = await env.DB.prepare('SELECT 1 AS x FROM processed_messages WHERE id = ?')
-          .bind(job.job_id)
-          .first();
-        if (seen) {
-          msg.ack();
-          continue;
-        }
-        const result = unwrap(await coordinator(env).dispatch(job.order_id));
-        if (result.kind === 'no_candidates' && job.attempt < conf.dispatchMaxQueueRetries) {
-          await env.DISPATCH_QUEUE.send(
-            { job_id: crypto.randomUUID(), order_id: job.order_id, trigger: 'retry', attempt: job.attempt + 1 },
-            { delaySeconds: Math.min(30, 2 ** job.attempt) },
-          );
-        }
-        await env.DB.prepare(
-          "INSERT OR IGNORE INTO processed_messages (id, created_at) VALUES (?, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
-        )
-          .bind(job.job_id)
-          .run();
-        log('info', 'dispatch job', {
-          order_id: job.order_id,
-          trigger: job.trigger,
-          attempt: job.attempt,
-          result: result.kind,
-        });
-        msg.ack();
-      } catch (err) {
-        log('error', 'dispatch job failed', { order_id: job.order_id, err: String(err) });
-        msg.retry({ delaySeconds: 2 });
-      }
-    }
+    // Messages are handled concurrently: the coordinator serializes the
+    // mutations themselves, so overlapping the per-message I/O is safe and
+    // keeps a burst of READY orders from queueing behind each other.
+    await Promise.all(batch.messages.map((msg) => handleDispatchMessage(msg, env, conf)));
   },
 
   /** Cron (every minute): offline riders, overdue offers, stuck orders, housekeeping. */
@@ -69,3 +39,36 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env, DispatchJob>;
+
+async function handleDispatchMessage(msg: Message<DispatchJob>, env: Env, conf: Config): Promise<void> {
+  const job = msg.body;
+  try {
+    const seen = await env.DB.prepare('SELECT 1 AS x FROM processed_messages WHERE id = ?').bind(job.job_id).first();
+    if (seen) {
+      msg.ack();
+      return;
+    }
+    const result = unwrap(await coordinator(env).dispatch(job.order_id));
+    if (result.kind === 'no_candidates' && job.attempt < conf.dispatchMaxQueueRetries) {
+      await env.DISPATCH_QUEUE.send(
+        { job_id: crypto.randomUUID(), order_id: job.order_id, trigger: 'retry', attempt: job.attempt + 1 },
+        { delaySeconds: Math.min(30, 2 ** job.attempt) },
+      );
+    }
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO processed_messages (id, created_at) VALUES (?, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
+    )
+      .bind(job.job_id)
+      .run();
+    log('info', 'dispatch job', {
+      order_id: job.order_id,
+      trigger: job.trigger,
+      attempt: job.attempt,
+      result: result.kind,
+    });
+    msg.ack();
+  } catch (err) {
+    log('error', 'dispatch job failed', { order_id: job.order_id, err: String(err) });
+    msg.retry({ delaySeconds: 2 });
+  }
+}
