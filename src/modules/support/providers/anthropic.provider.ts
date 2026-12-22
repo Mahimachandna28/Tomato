@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { ToolSpec } from '../tools';
+import type { ToolSpec } from '../tool-specs';
 import type { AiProvider, AssistantTurn, Conversation, ToolResultMessage } from './types';
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-5';

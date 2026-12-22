@@ -30,3 +30,6 @@ export const NearbyQuery = z.object({
   radius_km: z.coerce.number().min(0.1).max(50).default(5),
   limit: z.coerce.number().int().min(1).max(200).default(20),
 });
+
+/** Optional body of POST /api/riders/:id/offers/:offerId/reject. */
+export const RejectOfferSchema = z.object({ reason: z.string().trim().max(200).optional() }).default({});

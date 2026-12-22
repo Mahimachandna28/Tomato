@@ -2,13 +2,11 @@ import type { Request, Response } from 'express';
 import { assertSelf, requireAuth } from '../../middleware/auth';
 import { parse } from '../../middleware/validate';
 import { uuidParam } from '../../common/validators/common';
-import { LocationPingSchema, NearbyQuery } from './riders.schemas';
+import { LocationPingSchema, NearbyQuery, RejectOfferSchema } from './riders.schemas';
 import { ridersService } from './riders.service';
 import { offersService } from '../dispatch/offers.service';
-import { z } from 'zod';
 
 const offerIdParam = uuidParam('offer id');
-const RejectBody = z.object({ reason: z.string().trim().max(200).optional() }).default({});
 
 const riderIdParam = uuidParam('rider id');
 
@@ -44,7 +42,7 @@ export const ridersController = {
     const ctx = requireAuth(req);
     const riderId = parse(riderIdParam, req.params.id);
     const offerId = parse(offerIdParam, req.params.offerId);
-    const body = parse(RejectBody, req.body ?? {});
+    const body = parse(RejectOfferSchema, req.body ?? {});
     res.json(await offersService.reject(ctx, riderId, offerId, body.reason));
   },
 

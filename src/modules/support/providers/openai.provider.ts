@@ -1,4 +1,4 @@
-import type { ToolSpec } from '../tools';
+import type { ToolSpec } from '../tool-specs';
 import type { AiProvider, AssistantTurn, Conversation, ToolResultMessage } from './types';
 
 /**

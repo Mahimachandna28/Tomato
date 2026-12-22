@@ -1,4 +1,4 @@
-import type { ToolSpec } from '../tools';
+import type { ToolSpec } from '../tool-specs';
 
 /** Provider-neutral view of one model turn inside the support tool loop. */
 export interface ToolCall {
