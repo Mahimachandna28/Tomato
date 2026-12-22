@@ -149,11 +149,9 @@ export async function waitFor<T>(
 }
 
 export async function offersOf(rider: { id: string; token: string }) {
-  const r = await call<{ offers: { offer_id: string; order_id: string; expires_in_ms: number }[] }>(
-    'GET',
-    `/api/riders/${rider.id}/offers`,
-    { token: rider.token },
-  );
+  const r = await call<{
+    offers: { offer_id: string; order_id: string; expires_in_ms: number; batch_with_order_id?: string | null }[];
+  }>('GET', `/api/riders/${rider.id}/offers`, { token: rider.token });
   expect(r.status).toBe(200);
   return r.body.offers;
 }
