@@ -1,4 +1,4 @@
-import { api, ago, every, h, mount, rupees, shortId, statusBadge } from './lib.js';
+import { api, apiUrl, ago, every, h, mount, rupees, shortId, statusBadge } from './lib.js';
 import { createMap } from './map.js';
 
 const CENTER = { lat: 28.6139, lng: 77.209 };
@@ -136,15 +136,19 @@ export async function adminConsole(page) {
   }
 
   async function loadHealth() {
-    const res = await fetch('/ready');
+    const res = await fetch(apiUrl('/ready'));
     const body = await res.json().catch(() => ({}));
     mount(
       health,
       Object.entries(body.checks ?? {}).map(([k, v]) =>
         h('span', { class: `badge ${v === 'ok' ? 'green' : 'red'}` }, h('span', { class: 'dot' }), `${k}: ${v}`),
       ),
-      h('a', { class: 'btn ghost sm', href: '/docs', target: '_blank', rel: 'noopener' }, 'Swagger /docs'),
-      h('a', { class: 'btn ghost sm', href: '/metrics', target: '_blank', rel: 'noopener' }, 'Prometheus /metrics'),
+      h('a', { class: 'btn ghost sm', href: apiUrl('/docs/'), target: '_blank', rel: 'noopener' }, 'Swagger /docs'),
+      h(
+        'a',
+        { class: 'btn ghost sm', href: apiUrl('/metrics'), target: '_blank', rel: 'noopener' },
+        'Prometheus /metrics',
+      ),
     );
   }
 

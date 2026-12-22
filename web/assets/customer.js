@@ -15,6 +15,7 @@ import {
   toast,
   toastError,
   uuid,
+  apiUrl,
 } from './lib.js';
 import { createMap } from './map.js';
 import { CATEGORIES, cuisinesFor, menuFor, restaurantLook } from './menu.js';
@@ -567,7 +568,7 @@ export async function trackOrder(page, orderId) {
   // ---- live updates over SSE (EventSource reconnects with Last-Event-ID)
   // The user may have navigated away while the order was loading.
   if (!document.getElementById('app')?.contains(page)) return;
-  const es = new EventSource(`/api/orders/${orderId}/track?access_token=${encodeURIComponent(s.token)}`);
+  const es = new EventSource(apiUrl(`/api/orders/${orderId}/track?access_token=${encodeURIComponent(s.token)}`));
   onLeave(() => es.close());
   const setLive = (on, text) => {
     live.className = `live-pill ${on ? '' : 'off'}`;

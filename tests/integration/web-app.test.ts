@@ -34,6 +34,7 @@ describe('web app hosting', () => {
       'kitchen.js',
       'rider.js',
       'admin.js',
+      'config.js',
       'styles.css',
       'favicon.svg',
     ];

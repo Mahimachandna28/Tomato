@@ -1,3 +1,5 @@
+import { API_BASE } from './config.js';
+
 // Shared helpers: DOM builder (no innerHTML, so API data can never inject markup),
 // API client, formatting and toasts.
 
@@ -57,9 +59,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Absolute URL of an API path (the API may be on another origin). */
+export const apiUrl = (path) => `${API_BASE}${path}`;
+
 export async function api(method, path, body, headers = {}) {
   const s = session.get();
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),

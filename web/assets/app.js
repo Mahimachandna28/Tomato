@@ -1,8 +1,9 @@
-import { api, ApiError, h, mount, runCleanups, session, toast } from './lib.js';
+import { api, apiUrl, ApiError, h, mount, runCleanups, session, toast } from './lib.js';
 import { customerHome, customerOrders, restaurantMenu, trackOrder } from './customer.js';
 import { kitchenBoard } from './kitchen.js';
 import { riderApp } from './rider.js';
 import { adminConsole } from './admin.js';
+import { SHOW_ADMIN_DEMO } from './config.js';
 
 const root = document.getElementById('app');
 
@@ -50,7 +51,7 @@ function header(user) {
             label,
           ),
         ),
-        h('a', { href: '/docs', target: '_blank', rel: 'noopener' }, 'API docs'),
+        h('a', { href: apiUrl('/docs/'), target: '_blank', rel: 'noopener' }, 'API docs'),
       ),
       h(
         'div',
@@ -126,7 +127,7 @@ function authView() {
       h(
         'div',
         { class: 'demo-grid' },
-        DEMO_ACCOUNTS.map((a) =>
+        DEMO_ACCOUNTS.filter((a) => SHOW_ADMIN_DEMO || a.title !== 'Admin').map((a) =>
           h(
             'button',
             {

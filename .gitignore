@@ -23,3 +23,6 @@ npm-debug.log*
 
 # simulator output
 reports/
+
+# static web build (web/build.mjs)
+web/dist/
