@@ -5,6 +5,7 @@ import type { WebhookEvent } from '../../../src/modules/payments/payments.schema
 import { loadConfig, type DispatchJob, type Env } from '../env';
 import { capture, type Result } from '../http/errors';
 import { log } from '../lib/log';
+import { KeyedLock } from './keyed-lock';
 import {
   acceptOffer,
   applyPaymentEvent,
@@ -23,30 +24,29 @@ import {
  * DispatchCoordinator: the single writer for dispatch state.
  *
  * Cloudflare runs exactly one instance of a Durable Object id worldwide, and
- * all Workers reach it by name ("global"). Every mutation of orders, offers,
- * assignments and rider capacity goes through `exclusive()`, a promise-chain
- * lock inside that instance, so mutations run strictly one after another even
- * across their awaits on D1. That is what replaces PostgreSQL's
- * `SELECT ... FOR UPDATE` row locks.
+ * all Workers reach it by name. Every mutation of orders, offers, assignments
+ * and rider capacity runs here under keyed locks (see KeyedLock): an operation
+ * holds its order's key and, if it changes a rider's capacity, that rider's
+ * key, so conflicting operations run one after another even across their
+ * awaits on D1, while operations on other orders and riders run alongside.
+ * The offer-expiry alarm and the cron sweep take the lock exclusively. This
+ * replaces PostgreSQL's `SELECT ... FOR UPDATE` row locks.
  *
  * Offer expiry: the object keeps one alarm at the earliest PENDING offer's
  * deadline (+250 ms). When it fires, overdue offers are expired by the D1
  * clock and the orders are re-dispatched to the next nearest rider.
  */
 export class DispatchCoordinator extends DurableObject<Env> {
-  private chain: Promise<unknown> = Promise.resolve();
+  private readonly lock = new KeyedLock();
+  /** In-memory copy of the alarm time, so concurrent operations never race on get/setAlarm. */
+  private alarmAt: number | null | undefined;
 
-  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(fn, fn);
-    this.chain = run.catch(() => undefined);
-    return run;
-  }
-
-  private ops(): OpsCtx {
+  private ops(onOffer: (expiresAt: number) => void): OpsCtx {
     const conf = loadConfig(this.env);
     return {
       db: this.env.DB,
       conf,
+      offerCreated: onOffer,
       enqueue: async (job, delaySeconds) => {
         const msg: DispatchJob = {
           job_id: crypto.randomUUID(),
@@ -67,81 +67,188 @@ export class DispatchCoordinator extends DurableObject<Env> {
     };
   }
 
-  /** Runs a locked operation, then keeps the expiry alarm in step with the earliest pending offer. */
-  private async locked<T>(fn: (ops: OpsCtx) => Promise<T>): Promise<Result<T>> {
-    return this.exclusive(async () => {
-      const ops = this.ops();
+  private marked = false;
+
+  /**
+   * Runs an operation under keyed locks (`keys`) or alone (`'exclusive'`).
+   * Each operation's D1 writes are one compare-and-set batch; the locks make
+   * the read-decide-write sequence before it race-free per order and per
+   * rider. New offers report their deadline through `offerCreated` and move
+   * the alarm earlier without a D1 query; `recomputeAlarm` re-reads it (alarm
+   * and cron only).
+   */
+  private async locked<T>(
+    keys: readonly string[] | 'exclusive',
+    fn: (ops: OpsCtx) => Promise<T>,
+    recomputeAlarm = false,
+  ): Promise<Result<T>> {
+    const body = async () => {
+      if (!this.marked) {
+        // Marks this instance as the live coordinator (see alarm()).
+        this.marked = true;
+        await this.ctx.storage.put('coordinator', COORDINATOR_NAME);
+      }
+      let earliest: number | null = null;
+      const ops = this.ops((at) => (earliest = earliest === null ? at : Math.min(earliest, at)));
       try {
         return await capture(() => fn(ops));
       } finally {
-        await this.scheduleAlarm().catch((err: unknown) =>
+        await (recomputeAlarm ? this.recomputeAlarm() : this.alarmNoLaterThan(earliest)).catch((err: unknown) =>
           log('warn', 'alarm scheduling failed', { err: String(err) }),
         );
       }
-    });
+    };
+    return keys === 'exclusive' ? this.lock.exclusive(body) : this.lock.withKeys(keys, body);
   }
 
-  private async scheduleAlarm(): Promise<void> {
+  private async alarmNoLaterThan(deadline: number | null): Promise<void> {
+    if (deadline === null) return;
+    if (this.alarmAt === undefined) this.alarmAt = await this.ctx.storage.getAlarm();
+    const at = Math.max(deadline + 250, Date.now() + 250);
+    const current = this.alarmAt;
+    if (current === null || current > at || current < Date.now()) {
+      this.alarmAt = at; // set before awaiting, so a concurrent caller sees it
+      await this.ctx.storage.setAlarm(at);
+    }
+  }
+
+  private async recomputeAlarm(): Promise<void> {
     const next = await nextOfferExpiry(this.env.DB);
-    if (next === null) return;
+    if (next === null) {
+      this.alarmAt = null;
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
     const at = Math.max(next + 250, Date.now() + 250);
-    const current = await this.ctx.storage.getAlarm();
-    if (current === null || current > at || current < Date.now()) await this.ctx.storage.setAlarm(at);
+    this.alarmAt = at;
+    await this.ctx.storage.setAlarm(at);
+  }
+
+  /** The rider an order is assigned to now (read without a lock; re-checked under it). */
+  private async assignedRider(orderId: string): Promise<string | null> {
+    const row = await this.env.DB.prepare('SELECT assigned_rider_id AS r FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ r: string | null }>();
+    return row?.r ?? null;
+  }
+
+  /** The offer's order and rider (immutable once written), for choosing lock keys. */
+  private async offerKeys(offerId: string, riderId: string): Promise<string[]> {
+    const row = await this.env.DB.prepare('SELECT order_id, rider_id FROM delivery_offers WHERE id = ?')
+      .bind(offerId)
+      .first<{ order_id: string; rider_id: string }>();
+    return row ? [`order:${row.order_id}`, `rider:${row.rider_id}`] : [`rider:${riderId}`];
   }
 
   // ------------------------------------------------------------ RPC methods
 
-  transition(ctx: AuthContext, orderId: string, input: UpdateStatusInput) {
-    return this.locked((ops) => transition(ops, ctx, orderId, input));
+  /**
+   * Status change. Locks the order and, when it has one, its rider (DELIVERED
+   * and CANCELLED release the rider's capacity). Only an accept, which holds
+   * the order's key, assigns a rider, so the assignment read under the lock is
+   * stable; if it moved since the unlocked read, the keys are taken again.
+   */
+  async transition(ctx: AuthContext, orderId: string, input: UpdateStatusInput) {
+    for (let attempt = 0; ; attempt++) {
+      const rider = await this.assignedRider(orderId);
+      const keys = rider ? [`order:${orderId}`, `rider:${rider}`] : [`order:${orderId}`];
+      let moved = false;
+      const res = await this.locked(keys, async (ops) => {
+        if ((await this.assignedRider(orderId)) !== rider && attempt < 5) {
+          moved = true;
+          return null;
+        }
+        return transition(ops, ctx, orderId, input);
+      });
+      if (!moved) return res as Result<Awaited<ReturnType<typeof transition>>>;
+    }
   }
 
   dispatch(orderId: string): Promise<Result<DispatchResult>> {
-    return this.locked((ops) => dispatchOrder(ops, orderId));
+    return this.locked([`order:${orderId}`], (ops) => dispatchOrder(ops, orderId));
   }
 
-  accept(ctx: AuthContext, riderId: string, offerId: string) {
-    return this.locked((ops) => acceptOffer(ops, ctx, riderId, offerId));
+  async accept(ctx: AuthContext, riderId: string, offerId: string) {
+    const keys = await this.offerKeys(offerId, riderId);
+    return this.locked(keys, (ops) => acceptOffer(ops, ctx, riderId, offerId));
   }
 
-  reject(ctx: AuthContext, riderId: string, offerId: string, reason?: string) {
-    return this.locked((ops) => rejectOffer(ops, ctx, riderId, offerId, reason));
+  async reject(ctx: AuthContext, riderId: string, offerId: string, reason?: string) {
+    const keys = await this.offerKeys(offerId, riderId);
+    return this.locked(keys, (ops) => rejectOffer(ops, ctx, riderId, offerId, reason));
   }
 
   applyPayment(event: WebhookEvent, signatureTimestamp: number) {
-    return this.locked((ops) => applyPaymentEvent(ops, event, signatureTimestamp));
+    return this.locked([`order:${event.data.order_id.toLowerCase()}`, `payment_event:${event.id}`], (ops) =>
+      applyPaymentEvent(ops, event, signatureTimestamp),
+    );
   }
 
   /** Cron (every minute): offline riders, overdue offers, stuck READY orders. */
   maintenance() {
-    return this.locked(async (ops) => {
-      const offline = await sweepOfflineRiders(ops);
-      const expired = await expireOverdue(ops);
-      const redo = new Set([...offline.orders, ...expired, ...(await stuckOrders(ops))]);
-      const results: Record<string, string> = {};
-      for (const orderId of redo) results[orderId] = (await dispatchOrder(ops, orderId)).kind;
-      const summary = { riders_offline: offline.riders.length, offers_expired: expired.length, redispatched: results };
-      if (offline.riders.length || expired.length || redo.size) log('info', 'maintenance', summary);
-      return summary;
-    });
+    return this.locked(
+      'exclusive',
+      async (ops) => {
+        const offline = await sweepOfflineRiders(ops);
+        const expired = await expireOverdue(ops);
+        const redo = new Set([...offline.orders, ...expired, ...(await stuckOrders(ops))]);
+        const results: Record<string, string> = {};
+        for (const orderId of redo) results[orderId] = (await dispatchOrder(ops, orderId)).kind;
+        const summary = {
+          riders_offline: offline.riders.length,
+          offers_expired: expired.length,
+          redispatched: results,
+        };
+        if (offline.riders.length || expired.length || redo.size) log('info', 'maintenance', summary);
+        return summary;
+      },
+      true,
+    );
   }
 
   ping(): string {
     return 'ok';
   }
 
+  /** One D1 round trip from this object, in ms (the cost every locked query pays). */
+  async probe(): Promise<number> {
+    const t = Date.now();
+    await this.env.DB.prepare('SELECT 1 AS ok').first();
+    return Date.now() - t;
+  }
+
   /** Exact 30 s expiry: expire overdue offers and offer each order to the next rider. */
   async alarm(): Promise<void> {
-    await this.locked(async (ops) => {
-      const orders = await expireOverdue(ops);
-      for (const orderId of orders) {
-        const r = await dispatchOrder(ops, orderId);
-        log('info', 'offer expired; re-dispatched', { order_id: orderId, result: r.kind });
-      }
-    });
+    // A coordinator instance that was replaced (renamed) keeps any alarm it
+    // had set. It never receives RPCs any more, so it never stored the live
+    // marker: let that alarm lapse instead of running a second writer.
+    if ((await this.ctx.storage.get('coordinator')) !== COORDINATOR_NAME) return;
+    this.alarmAt = null; // this alarm has fired
+    await this.locked(
+      'exclusive',
+      async (ops) => {
+        const orders = await expireOverdue(ops);
+        for (const orderId of orders) {
+          const r = await dispatchOrder(ops, orderId);
+          log('info', 'offer expired; re-dispatched', { order_id: orderId, result: r.kind });
+        }
+      },
+      true,
+    );
   }
 }
 
-/** The coordinator stub every Worker invocation uses. */
+/**
+ * The coordinator's name. Changing it creates a fresh instance (and leaves the
+ * old one idle); "-enam" is the instance created next to the D1 primary.
+ */
+export const COORDINATOR_NAME = 'global-enam';
+
+/**
+ * The coordinator stub every Worker invocation uses. The location hint places
+ * the object, when first created, in the same region as the D1 primary (ENAM),
+ * so the queries it makes while holding its lock are short round trips.
+ */
 export function coordinator(env: Env): DurableObjectStub<DispatchCoordinator> {
-  return env.COORDINATOR.get(env.COORDINATOR.idFromName('global'));
+  return env.COORDINATOR.get(env.COORDINATOR.idFromName(COORDINATOR_NAME), { locationHint: 'enam' });
 }

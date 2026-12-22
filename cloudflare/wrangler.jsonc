@@ -45,10 +45,6 @@
     ]
   },
 
-  // Safety net, once a minute: riders silent for 60 s go OFFLINE (their
-  // pending offers are cancelled), overdue offers expire, and READY orders
-  // without a rider are re-dispatched. Exact 30 s offer expiry is a Durable
-  // Object alarm, not this cron.
   // Bonus: rate limiting (Workers Rate Limiting binding; same policies as the Node backend).
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
@@ -58,6 +54,10 @@
     { "name": "RL_WEBHOOK", "namespace_id": "1005", "simple": { "limit": 6000, "period": 60 } }
   ],
 
+  // Safety net, once a minute: riders silent for 60 s go OFFLINE (their
+  // pending offers are cancelled), overdue offers expire, and READY orders
+  // without a rider are re-dispatched. Exact 30 s offer expiry is a Durable
+  // Object alarm, not this cron.
   "triggers": { "crons": ["* * * * *"] },
 
   "observability": { "enabled": true },
@@ -75,5 +75,55 @@
     // The web app is same-origin and needs no CORS. Browsers on other origins are
     // refused; server-to-server callers (evaluator, payment provider) are unaffected.
     "CORS_ORIGINS": "https://tomato-live.mahimachandna28.workers.dev"
+  },
+
+  // Separate test environment for load and concurrency tests (never production
+  // data): `wrangler deploy --env staging`. Own Worker, D1 database, queues,
+  // Durable Object namespace and rate-limit counters.
+  "env": {
+    "staging": {
+      "name": "tomato-live-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "tomato-live-staging",
+          "database_id": "90e1e54c-2886-451f-862b-52ff91a8fd1c",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "COORDINATOR", "class_name": "DispatchCoordinator" }]
+      },
+      "queues": {
+        "producers": [{ "binding": "DISPATCH_QUEUE", "queue": "tomato-dispatch-staging" }],
+        "consumers": [
+          {
+            "queue": "tomato-dispatch-staging",
+            "max_batch_size": 10,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+            "dead_letter_queue": "tomato-dispatch-staging-dlq"
+          }
+        ]
+      },
+      "ratelimits": [
+        { "name": "RL_AUTH", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
+        { "name": "RL_ORDER_CREATE", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } },
+        { "name": "RL_LOCATION", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RL_SUPPORT", "namespace_id": "2004", "simple": { "limit": 20, "period": 60 } },
+        { "name": "RL_WEBHOOK", "namespace_id": "2005", "simple": { "limit": 6000, "period": 60 } }
+      ],
+      "triggers": { "crons": ["* * * * *"] },
+      "vars": {
+        "EVAL_MODE": "true",
+        "AI_PROVIDER": "none",
+        "OFFER_TTL_SECONDS": "30",
+        "RIDER_OFFLINE_AFTER_SECONDS": "60",
+        "PAYMENT_WEBHOOK_TOLERANCE_SECONDS": "300",
+        "JWT_EXPIRES_IN_SECONDS": "3600",
+        "PASSWORD_PBKDF2_ITERATIONS": "20000",
+        "CORS_ORIGINS": "https://tomato-live-staging.mahimachandna28.workers.dev"
+      }
+    }
   }
 }

@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { signAccessToken } from '../src/auth/jwt';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { coordinator } from '../src/dispatch/coordinator';
 import { unwrap } from '../src/http/errors';
 import {
@@ -250,5 +251,35 @@ describe('dispatch queue consumer (concurrent batch handling)', () => {
         .first<{ n: number }>();
       expect(n!.n).toBe(1);
     }
+  });
+});
+
+describe('coordinator placement', () => {
+  it('an old (renamed) coordinator instance ignores its leftover alarm; the live one handles expiry', async () => {
+    await parkAllRiders();
+    const a = await actors({ riders: 1, restaurants: 1, customers: 1 });
+    const o = await readyOrder(a);
+    await waitForOffer(a.riders[0]!, o.id);
+    // make the live offer overdue without letting any alarm run yet
+    await db()
+      .prepare(
+        "UPDATE delivery_offers SET expires_at = CAST(unixepoch('subsec')*1000 AS INTEGER) - 1000 WHERE order_id = ? AND status = 'PENDING'",
+      )
+      .bind(o.id)
+      .run();
+    const stale = env.COORDINATOR.get(env.COORDINATOR.idFromName('global'));
+    await runInDurableObject(stale, (_instance, state) => state.storage.setAlarm(Date.now() + 60_000));
+    await runDurableObjectAlarm(stale);
+    const before = await db()
+      .prepare("SELECT count(*) AS n FROM delivery_offers WHERE order_id = ? AND status = 'PENDING'")
+      .bind(o.id)
+      .first<{ n: number }>();
+    expect(before!.n).toBe(1); // the old instance did not act as a second writer
+    await runDurableObjectAlarm(coordinator(env));
+    const after = await db()
+      .prepare("SELECT count(*) AS n FROM delivery_offers WHERE order_id = ? AND status = 'EXPIRED'")
+      .bind(o.id)
+      .first<{ n: number }>();
+    expect(after!.n).toBe(1);
   });
 });

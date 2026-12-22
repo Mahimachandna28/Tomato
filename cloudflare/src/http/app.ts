@@ -84,20 +84,28 @@ export function createApp() {
 
   app.get('/ready', async (c) => {
     const checks: Record<string, 'ok' | 'fail'> = {};
+    const latency: Record<string, number> = {};
     await Promise.all([
-      c.env.DB.prepare('SELECT 1 AS ok')
-        .first()
+      (async () => {
+        const t = Date.now();
+        await c.env.DB.prepare('SELECT 1 AS ok').first();
+        latency.worker_d1_ms = Date.now() - t;
+      })()
         .then(() => (checks.d1 = 'ok'))
         .catch(() => (checks.d1 = 'fail')),
       coordinator(c.env)
-        .ping()
-        .then(() => (checks.coordinator = 'ok'))
+        .probe()
+        .then((ms) => {
+          latency.coordinator_d1_ms = ms;
+          checks.coordinator = 'ok';
+        })
         .catch(() => (checks.coordinator = 'fail')),
     ]);
     const conf = cfg(c);
     checks.secrets = conf.jwtSecret && conf.jwtSecret.length >= 32 && conf.webhookSecret ? 'ok' : 'fail';
     const ok = Object.values(checks).every((v) => v === 'ok');
-    return c.json({ status: ok ? 'ok' : 'degraded', checks }, ok ? 200 : 503);
+    // latency: one D1 round trip from this Worker and from the dispatch coordinator.
+    return c.json({ status: ok ? 'ok' : 'degraded', checks, latency }, ok ? 200 : 503);
   });
 
   app.get('/metrics', async (c) => {

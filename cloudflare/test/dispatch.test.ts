@@ -227,7 +227,7 @@ describe('dispatch', () => {
     });
     // OFFER_TTL_SECONDS is 3 in tests
     await sleep(3500);
-    await runDurableObjectAlarm(env.COORDINATOR.get(env.COORDINATOR.idFromName('global')));
+    await runDurableObjectAlarm(coordinator(env));
     const status = await db()
       .prepare('SELECT status FROM delivery_offers WHERE id = ?')
       .bind(first.offer.offer_id)

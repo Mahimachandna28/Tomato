@@ -41,6 +41,7 @@ const STEP_KM = 0.25; // rider movement per tick (sped-up clock)
 
 // ------------------------------------------------------------------ http
 const counters = { requests: 0, byStatus: new Map<string, number>(), errors: new Map<string, number>() };
+const routeLatency = new Map<string, number[]>();
 const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
 async function http(
@@ -56,8 +57,13 @@ async function http(
   else if (opts.body !== undefined) body = JSON.stringify(opts.body);
   if (body !== undefined) headers['content-type'] = 'application/json';
   counters.requests++;
+  const t0 = Date.now();
   const res = await fetch(BASE + path, { method, headers, body });
   const text = await res.text();
+  const route = `${method} ${path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id')}`;
+  const arr = routeLatency.get(route) ?? [];
+  arr.push(Date.now() - t0);
+  routeLatency.set(route, arr);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped JSON from the API under test
   let json: any = null;
   try {
@@ -465,6 +471,9 @@ async function main() {
       by_status: Object.fromEntries([...counters.byStatus].sort()),
       errors: Object.fromEntries([...counters.errors].sort()),
     },
+    http_latency_ms: Object.fromEntries(
+      [...routeLatency].sort().map(([k, v]) => [k, { n: v.length, p50: pct(v, 50), p95: pct(v, 95), p99: pct(v, 99) }]),
+    ),
     invariant_violations: violations.length,
   };
   console.log('\n===== SIMULATION SUMMARY =====');

@@ -34,6 +34,8 @@ export interface OpsCtx {
   conf: Config;
   /** Sends a dispatch job to the queue (after the batch committed). */
   enqueue(job: Omit<DispatchJob, 'job_id' | 'attempt'> & { attempt?: number }, delaySeconds?: number): Promise<void>;
+  /** Told about every new PENDING offer, so the expiry alarm can be set without another D1 query. */
+  offerCreated?(expiresAt: number): void;
 }
 
 const REOFFER_COOLDOWN_MS = 120_000;
@@ -526,6 +528,7 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
       if (isUniqueViolation(err)) return { kind: 'offer_pending', offerId: '' };
       throw err;
     }
+    ops.offerCreated?.(expiresAt);
     return { kind: 'offered', offerId, riderId: best.riderId, expiresAt, distanceKm: best.distanceKm };
   }
 
