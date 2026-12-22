@@ -31,8 +31,8 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
                     │  /api/*  /docs  /openapi.json  /health  /ready  /metrics
                     │
                     ├─▶ D1 "tomato-live"            all business state (SQLite)
-                    ├─▶ Durable Object              DispatchCoordinator (one instance)
-                    │     serializes every state change; offer-expiry alarm
+                    ├─▶ Durable Object              DispatchCoordinator (one instance, next to D1)
+                    │     keyed locks per order / rider; offer-expiry alarm
                     ├─▶ Queue "tomato-dispatch"     dispatch jobs (+ DLQ)
                     └─  Cron  * * * * *              offline riders, stuck orders, cleanup
 ```
@@ -41,7 +41,7 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
 | --- | --- | --- |
 | Express | Hono on Workers | Express needs a long-running Node server |
 | PostgreSQL + Prisma | D1 (SQLite) with plain SQL | Prisma's engine and TCP Postgres don't fit the free plan; D1 is free |
-| `SELECT … FOR UPDATE` row locks | DispatchCoordinator DO lock + compare-and-set D1 batches + constraints | D1 has no row locks; one DO instance is a single-threaded serialization point |
+| `SELECT … FOR UPDATE` row locks | keyed locks (per order, per rider) inside one DispatchCoordinator DO + compare-and-set D1 batches + constraints | D1 has no row locks; one DO instance is the serialization point |
 | Redis GEO | bounding box + haversine on D1 | no Redis on Workers |
 | BullMQ worker + transactional outbox | Queue `tomato-dispatch` + cron recovery | no always-on worker process |
 | BullMQ delayed job for 30 s expiry | DO alarm at the earliest offer deadline | exact timing without polling |
@@ -52,10 +52,23 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
 
 ### Race prevention
 
-- **One coordinator.** Every write that can race goes through the single
-  `DispatchCoordinator` instance: status changes, dispatch, accept, reject, payment
-  events, maintenance and alarms. Its promise-chain lock runs them one at a time,
-  even across `await`s.
+- **One coordinator, keyed locks.** Every write that can race goes through the
+  single `DispatchCoordinator` instance: status changes, dispatch, accept, reject,
+  payment events, maintenance and alarms. Each operation takes the lock of its
+  order and, if it changes a rider's capacity (accept +1; DELIVERED or CANCELLED
+  −1), that rider's lock (`src/dispatch/keyed-lock.ts`). Conflicting operations
+  run one after another even across `await`s; operations on other orders and
+  riders run alongside. The offer-expiry alarm and the cron sweep take the lock
+  exclusively. A transition re-reads the order's rider under its order lock (only
+  an accept, which holds that lock, can assign one) and retries if it moved.
+- **Why keyed, not global.** A D1 round trip takes ~30–40 ms and an operation
+  makes 4–9 of them, so one global lock capped the coordinator at ~4–6
+  operations/s: under the 300-order load test, status changes waited 8–15 s.
+  With keyed locks the same staging run gives status p50 473 ms and the full
+  300-order run delivers every order with zero invariant violations
+  ([evaluation report](evaluation-report-cloudflare.md)). The coordinator is
+  created with `locationHint: 'enam'` next to the D1 primary; `/ready` reports
+  the D1 round trip from the Worker and from the coordinator.
 - **Compare-and-set batches.** Each operation is one D1 batch, which D1 runs as a
   transaction. Each statement only applies if the previous one did (for example
   `UPDATE … WHERE status = 'PENDING' AND expires_at > now`, then follow-ups guarded
@@ -121,6 +134,13 @@ at 20,000. If 1102 errors appear, the fix is the Workers Paid plan (USD 5/month,
 - **SSE tracking.** Each open tracking stream reconnects about every 25 s, about
   144 requests per hour per viewer. One customer watching a 30-minute delivery uses
   about 75 requests and a few hundred D1 row reads.
+- **D1 rows written under evaluator load.** One full 100-rider / 300-order load
+  run (`scripts/simulate.ts`, 5 s pings) wrote about 40,000 D1 rows on staging, and
+  the 100,000 rows/day limit is shared by every database on the account
+  (production and staging). Run at most two full load tests per UTC day on the
+  Free plan, check `rowsWritten` first (Cloudflare GraphQL
+  `d1AnalyticsAdaptiveGroups`), and use the Paid plan for repeated runs. Under
+  that load: 20,056 requests, 0 errors, CPU p50 1.5 ms, p99 8.3 ms, max 34 ms.
 - **Rider pings.** One rider pinging every 5 s for 8 hours makes 5,760 requests.
   That means about 15 riders working full shifts use most of the daily free quota.
   This is fine for a demo or an evaluation. Beyond that, the
@@ -203,12 +223,31 @@ The Worker imports shared modules from `../src` and Swagger UI from the root
 ```bash
 cd cloudflare
 npm ci
-npm test                      # 40 tests inside workerd: real D1, DO, queue, alarms
+npm test                      # 60 tests inside workerd: real D1, DO, queue, alarms
 npm run db:migrate:local
 node scripts/seed-sql.mjs > .seed.sql && npx wrangler d1 execute DB --local --file .seed.sql
 printf 'JWT_SECRET=%s\nPAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test\n' "$(openssl rand -hex 32)" > .dev.vars
 npm run dev                   # http://localhost:8787
 ```
+
+### Staging and load tests
+
+Load and concurrency tests run against a separate Worker, never production:
+`tomato-live-staging` (`env.staging` in `wrangler.jsonc`) has its own D1
+database, queues, Durable Object namespace and rate-limit counters.
+
+```bash
+cd cloudflare
+npx wrangler d1 migrations apply DB --env staging --remote
+npx wrangler deploy --env staging
+openssl rand -hex 32 | tr -d '\n' | npx wrangler secret put JWT_SECRET --env staging
+printf 'whsec_aiopen_r2_test' | npx wrangler secret put PAYMENT_WEBHOOK_SECRET --env staging
+cd .. && BASE_URL=https://tomato-live-staging.mahimachandna28.workers.dev \
+  npx tsx scripts/simulate.ts --orders 300 --riders 100 --ping_ms 5000 --timeout 200
+```
+
+Results and the independent invariant checks are in the
+[evaluation report](evaluation-report-cloudflare.md).
 
 ## Logs
 

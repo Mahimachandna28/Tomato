@@ -76,6 +76,14 @@ describe('payment webhook', () => {
     const mm = await pay(o.id, o.total + 1);
     expect(mm.status).toBe(422);
     expect(mm.body.error.code).toBe('AMOUNT_MISMATCH');
+    // the rejected payment leaves the order unpaid: the restaurant still cannot accept it
+    const view = await call('GET', `/api/orders/${o.id}`, { token: a.customers[0]!.token });
+    expect(view.body.payment_status).not.toBe('SUCCEEDED');
+    const acc = await call('POST', `/api/orders/${o.id}/status`, {
+      token: a.restaurants[0]!.token,
+      body: { status: 'ACCEPTED' },
+    });
+    expect(acc.status).toBe(409);
     const nf = await pay(crypto.randomUUID(), 100);
     expect(nf.status).toBe(404);
     expect(nf.body.error.code).toBe('ORDER_NOT_FOUND');

@@ -135,7 +135,7 @@ Notes:
 
 ## Deployment
 
-**Cloudflare (free plan, recommended).** Live at **https://tomato-live.mahimachandna28.workers.dev** (web app, `/api`, `/docs`). The whole app runs as one Worker: the web app and Swagger UI embedded in the bundle, the API on Hono, state in D1, a Durable Object that serializes dispatch, Queues for dispatch jobs, DO alarms for the 30 s offer expiry, and a per-minute Cron Trigger for offline riders. Nothing sleeps and the target cost is ₹0. Code, tests and Wrangler config are in [`cloudflare/`](cloudflare); architecture, free-tier limits and steps are in [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+**Cloudflare (free plan, recommended).** Live at **https://tomato-live.mahimachandna28.workers.dev** (web app, `/api`, `/docs`). The whole app runs as one Worker: the web app and Swagger UI embedded in the bundle, the API on Hono, state in D1, a Durable Object that serializes dispatch, Queues for dispatch jobs, DO alarms for the 30 s offer expiry, and a per-minute Cron Trigger for offline riders. Nothing sleeps and the target cost is ₹0. Code, tests and Wrangler config are in [`cloudflare/`](cloudflare); architecture, free-tier limits and steps are in [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md); the evaluation-readiness audit (load test, security tests, score) is in [docs/evaluation-report-cloudflare.md](docs/evaluation-report-cloudflare.md).
 
 ```bash
 cd cloudflare && npm ci && npm test && npm run deploy
