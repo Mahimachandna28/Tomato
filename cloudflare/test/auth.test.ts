@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { call, actors } from './helpers';
+
+describe('auth', () => {
+  const email = `cust-${crypto.randomUUID()}@test.local`;
+
+  it('registers, logs in, and returns the profile; never returns the hash', async () => {
+    const reg = await call('POST', '/api/auth/register', {
+      body: { role: 'customer', email, password: 'Sup3rSecret!', name: 'Asha' },
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.token_type).toBe('Bearer');
+    expect(reg.body.user).toMatchObject({ email, role: 'customer', name: 'Asha' });
+    expect(reg.body.user.actor_id).toMatch(/[0-9a-f-]{36}/);
+    expect(JSON.stringify(reg.body)).not.toContain('pbkdf2');
+
+    const login = await call('POST', '/api/auth/login', { body: { email, password: 'Sup3rSecret!' } });
+    expect(login.status).toBe(200);
+    const me = await call('GET', '/api/auth/me', { token: login.body.token });
+    expect(me.status).toBe(200);
+    expect(me.body.user.email).toBe(email);
+  });
+
+  it('rejects duplicate emails, bad passwords and unknown users', async () => {
+    expect(
+      (
+        await call('POST', '/api/auth/register', {
+          body: { role: 'customer', email, password: 'Sup3rSecret!', name: 'A' },
+        })
+      ).body.error.code,
+    ).toBe('EMAIL_TAKEN');
+    const bad = await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } });
+    expect(bad.status).toBe(401);
+    expect(bad.body.error.code).toBe('INVALID_CREDENTIALS');
+    const none = await call('POST', '/api/auth/login', {
+      body: { email: 'nobody@test.local', password: 'whatever12' },
+    });
+    expect(none.status).toBe(401);
+    expect(none.body.error.code).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('validates input with 400 VALIDATION_ERROR and malformed JSON with INVALID_JSON', async () => {
+    const v = await call('POST', '/api/auth/register', {
+      body: { role: 'customer', email: 'not-an-email', password: 'x' },
+    });
+    expect(v.status).toBe(400);
+    expect(v.body.error.code).toBe('VALIDATION_ERROR');
+    const j = await call('POST', '/api/auth/login', { raw: '{oops', headers: { 'Content-Type': 'application/json' } });
+    expect(j.status).toBe(400);
+    expect(j.body.error.code).toBe('INVALID_JSON');
+  });
+
+  it('rejects missing, malformed, tampered and wrong-role tokens', async () => {
+    expect((await call('GET', '/api/auth/me')).status).toBe(401);
+    const bad = await call('GET', '/api/auth/me', { token: 'abc.def.ghi' });
+    expect(bad.status).toBe(401);
+    expect(bad.body.error.code).toBe('INVALID_TOKEN');
+    const a = await actors({ riders: 1, restaurants: 1, customers: 1 });
+    const t = a.customers[0]!.token;
+    const parts = t.split('.');
+    const payload = JSON.parse(atob(parts[1]!.replace(/-/g, '+').replace(/_/g, '/')));
+    payload.role = 'admin';
+    const forged = [
+      parts[0],
+      btoa(JSON.stringify(payload)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'),
+      parts[2],
+    ].join('.');
+    expect((await call('GET', '/api/auth/me', { token: forged })).body.error.code).toBe('INVALID_TOKEN');
+    // customer cannot use admin/rider endpoints
+    const nearby = await call('GET', '/api/riders/nearby?lat=28.6&lng=77.2', { token: t });
+    expect(nearby.status).toBe(403);
+    const loc = await call('POST', `/api/riders/${a.riders[0]!.id}/location`, {
+      token: t,
+      body: { lat: 28.6, lng: 77.2 },
+    });
+    expect(loc.status).toBe(403);
+  });
+
+  it('unknown routes return 404 ROUTE_NOT_FOUND JSON', async () => {
+    const r = await call('GET', '/api/nope');
+    expect(r.status).toBe(404);
+    expect(r.body.error.code).toBe('ROUTE_NOT_FOUND');
+  });
+});

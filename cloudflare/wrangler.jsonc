@@ -1,0 +1,69 @@
+// Tomato Live on Cloudflare: one Worker serves the web app (static assets),
+// the REST API, the dispatch queue consumer and the cron sweeps. The
+// dispatch coordinator is a SQLite-backed Durable Object (free plan).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tomato-live",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // Web app (built by scripts/build-web.mjs from ../web). The Worker runs
+  // first only for API, docs and health paths; everything else is a static
+  // file, with index.html as the SPA fallback.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/docs", "/docs/*", "/openapi.json", "/health", "/ready", "/metrics"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tomato-live",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "COORDINATOR", "class_name": "DispatchCoordinator" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DispatchCoordinator"] }],
+
+  "queues": {
+    "producers": [{ "binding": "DISPATCH_QUEUE", "queue": "tomato-dispatch" }],
+    "consumers": [
+      {
+        "queue": "tomato-dispatch",
+        "max_batch_size": 10,
+        "max_batch_timeout": 1,
+        "max_retries": 5,
+        "dead_letter_queue": "tomato-dispatch-dlq"
+      }
+    ]
+  },
+
+  // Safety net, once a minute: riders silent for 60 s go OFFLINE (their
+  // pending offers are cancelled), overdue offers expire, and READY orders
+  // without a rider are re-dispatched. Exact 30 s offer expiry is a Durable
+  // Object alarm, not this cron.
+  "triggers": { "crons": ["* * * * *"] },
+
+  "observability": { "enabled": true },
+
+  // Non-secret configuration. Secrets (JWT_SECRET, PAYMENT_WEBHOOK_SECRET,
+  // optional AI_API_KEY / EVAL_API_KEY) are set with `wrangler secret put`.
+  "vars": {
+    "EVAL_MODE": "true",
+    "AI_PROVIDER": "none",
+    "OFFER_TTL_SECONDS": "30",
+    "RIDER_OFFLINE_AFTER_SECONDS": "60",
+    "PAYMENT_WEBHOOK_TOLERANCE_SECONDS": "300",
+    "JWT_EXPIRES_IN_SECONDS": "3600",
+    "PASSWORD_PBKDF2_ITERATIONS": "20000"
+  }
+}

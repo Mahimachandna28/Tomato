@@ -1,0 +1,283 @@
+import type { AuthContext } from '../../../src/common/types/auth';
+import { AnthropicProvider } from '../../../src/modules/support/providers/anthropic.provider';
+import { OpenAiProvider } from '../../../src/modules/support/providers/openai.provider';
+import type { AiProvider, AssistantTurn, ToolResultMessage } from '../../../src/modules/support/providers/types';
+import type { DelayResult } from '../../../src/modules/support/delay-classifier';
+import { SUPPORT_SYSTEM_PROMPT, userPrompt } from '../../../src/modules/support/support.prompt';
+import {
+  detectIntent,
+  fmtMinutes,
+  groundingViolation,
+  STATUS_TEXT,
+  type ToolLogEntry,
+} from '../../../src/modules/support/support.logic';
+import { TOOL_SPECS, type ToolOutput, type ToolScope } from '../../../src/modules/support/tool-specs';
+import type { Config } from '../env';
+import { AppError } from '../http/errors';
+import { log } from '../lib/log';
+import { SupportTools } from './tools';
+
+const MAX_MODEL_TURNS = 6;
+const MAX_TOOL_CALLS = 12;
+
+type Classification = (DelayResult & { id: string }) | null;
+
+/** Tests inject a scripted provider. */
+let override: AiProvider | null | undefined;
+export function setAiProviderOverride(p: AiProvider | null | undefined): void {
+  override = p;
+}
+
+export function getAiProvider(conf: Config): AiProvider | null {
+  if (override !== undefined) return override;
+  if (conf.aiProvider === 'anthropic' && conf.aiApiKey) {
+    return new AnthropicProvider({
+      apiKey: conf.aiApiKey,
+      baseURL: conf.aiBaseUrl,
+      model: conf.aiModel,
+      timeoutMs: conf.aiTimeoutMs,
+    });
+  }
+  if (conf.aiProvider === 'openai' && conf.aiApiKey && conf.aiModel) {
+    return new OpenAiProvider({
+      apiKey: conf.aiApiKey,
+      baseURL: conf.aiBaseUrl,
+      model: conf.aiModel,
+      timeoutMs: conf.aiTimeoutMs,
+    });
+  }
+  return null; // no key configured: deterministic answers from real data
+}
+
+async function resolveScope(db: D1Database, ctx: AuthContext, orderId?: string): Promise<ToolScope> {
+  if (ctx.role === 'customer') {
+    if (!ctx.actorId) throw AppError.forbidden();
+    if (!orderId) {
+      const latest = await db
+        .prepare('SELECT id FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1')
+        .bind(ctx.actorId)
+        .first<{ id: string }>();
+      if (!latest) throw AppError.notFound('You have no orders yet', 'ORDER_NOT_FOUND');
+      return { orderId: latest.id, customerId: ctx.actorId };
+    }
+    const o = await db
+      .prepare('SELECT customer_id FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ customer_id: string }>();
+    if (!o) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+    if (o.customer_id !== ctx.actorId)
+      throw AppError.forbidden('You do not have access to this order', 'FORBIDDEN_OWNERSHIP');
+    return { orderId, customerId: ctx.actorId };
+  }
+  if (ctx.role === 'admin') {
+    if (!orderId) throw AppError.validation('order_id is required for admin support queries');
+    const o = await db
+      .prepare('SELECT customer_id FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ customer_id: string }>();
+    if (!o) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+    return { orderId, customerId: o.customer_id };
+  }
+  throw AppError.forbidden('Only customers and admins can use support');
+}
+
+/** Deterministic answer built only from tool outputs (same wording as the Node service). */
+async function deterministicAnswer(
+  tools: SupportTools,
+  scope: ToolScope,
+  question: string,
+  logEntries: ToolLogEntry[],
+) {
+  const call = async <T extends ToolOutput>(name: string, fn: () => Promise<T>): Promise<T> => {
+    const output = await fn();
+    logEntries.push({ name, ok: output.ok, output });
+    return output;
+  };
+  const input = { orderId: scope.orderId, customerId: scope.customerId };
+  const order = await call('getCustomerOrder', () => tools.getCustomerOrder(input));
+  if (!order.ok)
+    return { answer: 'I could not find that order for your account.', classification: null as Classification };
+  const d = order.data as {
+    status: string;
+    payment_status: string;
+    restaurant: { name: string };
+    rider: { name: string } | null;
+    eta: { eta_seconds: number | null } | null;
+    cancel_reason: string | null;
+  };
+  const parts: string[] = [`Your order from ${d.restaurant.name} ${STATUS_TEXT[d.status] ?? `is ${d.status}`}.`];
+  if (d.status === 'PLACED' && d.payment_status !== 'SUCCEEDED') {
+    parts.push(`Payment is ${d.payment_status.toLowerCase()}; the restaurant can accept it once payment succeeds.`);
+  }
+  if (d.status === 'CANCELLED' && d.cancel_reason) parts.push(`Reason recorded: ${d.cancel_reason}.`);
+  if (d.rider && d.status !== 'DELIVERED' && d.status !== 'CANCELLED') parts.push(`Your rider is ${d.rider.name}.`);
+
+  const intent = detectIntent(question);
+  let classification: Classification = null;
+  if (intent === 'location') {
+    const loc = await call('getLatestRiderLocation', () => tools.getLatestRiderLocation(input));
+    if (loc.ok) {
+      const l = loc.data as {
+        available: boolean;
+        reason?: string;
+        age_seconds?: number;
+        stale?: boolean;
+        heading_to?: string;
+        straight_line_km_to_target?: number;
+      };
+      if (!l.available) {
+        parts.push(
+          l.reason === 'order_completed'
+            ? 'Live rider location is no longer shared because the order is complete.'
+            : l.reason === 'no_rider_assigned'
+              ? 'No rider has been assigned yet, so there is no location to show.'
+              : 'The rider has not reported a location yet.',
+        );
+      } else {
+        parts.push(
+          `The rider's last location was reported ${l.age_seconds} seconds ago, about ${l.straight_line_km_to_target} km (straight line) from the ${l.heading_to}.` +
+            (l.stale ? ' That signal is old, so the rider may have lost connectivity.' : ''),
+        );
+      }
+    }
+  }
+  if (intent === 'timeline') {
+    const tl = await call('getOrderTimeline', () => tools.getOrderTimeline(input));
+    if (tl.ok) {
+      const events = (tl.data.events as { to_status: string | null; at: string }[]).filter((e) => e.to_status);
+      if (events.length > 0)
+        parts.push(
+          'Status history: ' + events.map((e) => `${e.to_status} at ${e.at.slice(11, 16)} UTC`).join(', ') + '.',
+        );
+    }
+  }
+  if (intent === 'delay') {
+    const c = await call('classifyDelay', () => tools.classifyDelay({ orderId: scope.orderId }));
+    if (c.ok && c.classification) {
+      classification = c.classification;
+      const top = c.classification.reasons[0];
+      if (c.classification.primary_reason === 'NO_DELAY') parts.push('The order is within its expected timeline.');
+      else if (top && top.code !== 'ORDER_CANCELLED') parts.push(`It is running behind: ${top.detail}`);
+    }
+  }
+  if ((intent === 'delay' || intent === 'status') && d.eta && d.eta.eta_seconds !== null && d.eta.eta_seconds > 0) {
+    parts.push(`Estimated arrival in about ${fmtMinutes(d.eta.eta_seconds)} (an estimate, not a guarantee).`);
+  }
+  return { answer: parts.join(' '), classification };
+}
+
+async function aiAnswer(
+  provider: AiProvider,
+  tools: SupportTools,
+  scope: ToolScope,
+  question: string,
+  logEntries: ToolLogEntry[],
+) {
+  const convo = provider.open(SUPPORT_SYSTEM_PROMPT, TOOL_SPECS);
+  let classification: Classification = null;
+  let toolCalls = 0;
+  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, scope.customerId, question));
+  for (let i = 0; i < MAX_MODEL_TURNS; i++) {
+    if (turn.stop === 'refusal') return { answer: '', classification, failure: 'provider_refusal' };
+    if (turn.stop === 'max_tokens') return { answer: '', classification, failure: 'provider_truncated' };
+    if (turn.toolCalls.length === 0) {
+      const violation = groundingViolation(turn.text, logEntries, scope);
+      return { answer: turn.text, classification, failure: violation ? `grounding_${violation}` : null };
+    }
+    toolCalls += turn.toolCalls.length;
+    if (toolCalls > MAX_TOOL_CALLS) return { answer: '', classification, failure: 'tool_call_limit' };
+    const results: ToolResultMessage[] = [];
+    for (const req of turn.toolCalls) {
+      const output = await tools.run(req.name, req.input);
+      logEntries.push({ name: req.name, ok: output.ok, output });
+      if (output.ok && 'classification' in output && output.classification) classification = output.classification;
+      const wire: Record<string, unknown> = { ...output };
+      delete wire.classification;
+      results.push({ id: req.id, content: JSON.stringify(wire), isError: !output.ok });
+    }
+    turn = await convo.continueWith(results);
+  }
+  return { answer: '', classification, failure: 'turn_limit' };
+}
+
+export async function askSupport(
+  db: D1Database,
+  conf: Config,
+  ctx: AuthContext,
+  input: { question: string; order_id?: string },
+) {
+  const scope = await resolveScope(db, ctx, input.order_id);
+  const tools = new SupportTools(db, conf, scope);
+  const provider = getAiProvider(conf);
+  const entries: ToolLogEntry[] = [];
+  let failure: string | null = 'provider_disabled';
+  let answer = '';
+  let classification: Classification = null;
+  if (provider) {
+    try {
+      const r = await aiAnswer(provider, tools, scope, input.question, entries);
+      failure = r.failure;
+      answer = r.answer;
+      classification = r.classification;
+    } catch (err) {
+      failure = 'provider_error';
+      log('warn', 'support AI provider failed; using fallback', {
+        provider: provider.name,
+        err: (err as Error).message,
+      });
+    }
+  }
+  if (failure) {
+    entries.length = 0;
+    const det = await deterministicAnswer(tools, scope, input.question, entries);
+    answer = det.answer;
+    classification = det.classification ?? classification;
+  }
+  return {
+    order_id: scope.orderId,
+    answer,
+    mode: failure ? 'fallback' : 'ai',
+    provider: provider?.name ?? null,
+    model: provider?.model ?? null,
+    grounded: true,
+    ...(failure ? { fallback_reason: failure } : {}),
+    tools_used: entries.map((l) => ({ name: l.name, ok: l.ok })),
+    delay_classification: classification,
+  };
+}
+
+export async function delayReport(db: D1Database, conf: Config, q: { reason?: string; limit: number }) {
+  const [byReason, recent] = await db.batch([
+    db.prepare(
+      'SELECT primary_reason, count(*) AS count FROM delay_classifications GROUP BY primary_reason ORDER BY primary_reason',
+    ),
+    db
+      .prepare(
+        `SELECT * FROM delay_classifications ${q.reason ? 'WHERE primary_reason = ?' : ''} ORDER BY created_at DESC LIMIT ?`,
+      )
+      .bind(...(q.reason ? [q.reason, q.limit] : [q.limit])),
+  ]);
+  return {
+    sla_minutes: conf.deliverySlaMinutes,
+    by_reason: byReason!.results,
+    recent: (
+      recent!.results as {
+        id: string;
+        order_id: string;
+        is_late: number;
+        primary_reason: string;
+        minutes_late: number;
+        reasons: string;
+        created_at: number;
+      }[]
+    ).map((r) => ({
+      id: r.id,
+      order_id: r.order_id,
+      is_late: r.is_late === 1,
+      primary_reason: r.primary_reason,
+      minutes_late: r.minutes_late,
+      reasons: JSON.parse(r.reasons) as unknown,
+      created_at: new Date(r.created_at).toISOString(),
+    })),
+  };
+}

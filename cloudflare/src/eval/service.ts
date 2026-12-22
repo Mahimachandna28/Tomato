@@ -1,0 +1,144 @@
+import { randomPointNear } from '../../../src/common/utils/geo';
+import type { AuthContext } from '../../../src/common/types/auth';
+import type { CreateActorsInput } from '../../../src/modules/eval/eval.schemas';
+import { WebhookEventSchema } from '../../../src/modules/payments/payments.schemas';
+import { NO_PASSWORD } from '../auth/password';
+import { signAccessToken } from '../auth/jwt';
+import { coordinator } from '../dispatch/coordinator';
+import type { Config, Env } from '../env';
+import { AppError, unwrap } from '../http/errors';
+import { dbNow, uuid } from '../lib/db';
+import { buildSignatureHeader, verifySignature } from '../payments/signature';
+
+const SPREAD_KM = { riders: 1.5, restaurants: 1, customers: 3 } as const;
+const CHUNK = 90;
+
+/**
+ * POST /api/eval/actors: real users + role rows in D1 and JWTs the normal
+ * auth middleware accepts. Riders are created ONLINE at their position, so
+ * dispatch can find them at once. Actors are token-only (no password login).
+ */
+export async function createEvalActors(db: D1Database, conf: Config, jwtSecret: string, input: CreateActorsInput) {
+  const batch = uuid().slice(0, 8);
+  const now = await dbNow(db);
+  const make = (n: number, spread: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      userId: uuid(),
+      actorId: uuid(),
+      n: i + 1,
+      ...randomPointNear(input.near, spread),
+    }));
+  const riders = make(input.riders, SPREAD_KM.riders);
+  const restaurants = make(input.restaurants, SPREAD_KM.restaurants);
+  const customers = make(input.customers, SPREAD_KM.customers);
+  const email = (role: string, n: number) => `eval-${batch}-${role}-${n}@eval.tomato.local`;
+  const user = (id: string, role: string, n: number, name: string) =>
+    db
+      .prepare(
+        'INSERT INTO users (id, email, password_hash, role, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .bind(id, email(role, n), NO_PASSWORD, role, name, now, now);
+
+  const stmts: D1PreparedStatement[] = [];
+  for (const r of riders) {
+    stmts.push(
+      user(r.userId, 'rider', r.n, `Eval Rider ${r.n}`),
+      db
+        .prepare(
+          `INSERT INTO riders (id, user_id, name, capacity, active_count, status, last_seen_at, last_lat, last_lng, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 0, 'ONLINE', ?, ?, ?, ?, ?)`,
+        )
+        .bind(r.actorId, r.userId, `Eval Rider ${r.n}`, input.rider_capacity, now, r.lat, r.lng, now, now),
+    );
+  }
+  for (const r of restaurants) {
+    stmts.push(
+      user(r.userId, 'restaurant', r.n, `Eval Restaurant ${r.n}`),
+      db
+        .prepare(
+          'INSERT INTO restaurants (id, user_id, name, lat, lng, prep_minutes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .bind(r.actorId, r.userId, `Eval Restaurant ${r.n}`, r.lat, r.lng, conf.defaultPrepMinutes, now, now),
+    );
+  }
+  for (const c of customers) {
+    stmts.push(
+      user(c.userId, 'customer', c.n, `Eval Customer ${c.n}`),
+      db
+        .prepare(
+          'INSERT INTO customers (id, user_id, default_lat, default_lng, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .bind(c.actorId, c.userId, c.lat, c.lng, now, now),
+    );
+  }
+  // Pairs (user + profile) always land in the same chunk.
+  for (let i = 0; i < stmts.length; i += CHUNK) await db.batch(stmts.slice(i, i + CHUNK));
+
+  const opts = { secret: jwtSecret, issuer: conf.jwtIssuer, expiresInSeconds: conf.evalTokenTtlSeconds };
+  const token = async (userId: string, role: 'rider' | 'restaurant' | 'customer', actorId: string) =>
+    (await signAccessToken({ userId, role, actorId }, opts)).token;
+  return {
+    riders: await Promise.all(
+      riders.map(async (r) => ({
+        id: r.actorId,
+        token: await token(r.userId, 'rider', r.actorId),
+        capacity: input.rider_capacity,
+      })),
+    ),
+    restaurants: await Promise.all(
+      restaurants.map(async (r) => ({ id: r.actorId, token: await token(r.userId, 'restaurant', r.actorId) })),
+    ),
+    customers: await Promise.all(
+      customers.map(async (c) => ({ id: c.actorId, token: await token(c.userId, 'customer', c.actorId) })),
+    ),
+  };
+}
+
+/**
+ * Demo payment provider for the web app (EVAL_MODE only): signs a real
+ * payment.succeeded event with the webhook secret, verifies it with the same
+ * code as the public webhook, and applies it through the coordinator.
+ */
+export async function simulatePaymentSucceeded(
+  env: Env,
+  conf: Config,
+  webhookSecret: string,
+  ctx: AuthContext,
+  orderId: string,
+) {
+  const order = await env.DB.prepare('SELECT id, customer_id, total FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first<{ id: string; customer_id: string; total: number }>();
+  if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+  if (ctx.role !== 'admin' && !(ctx.role === 'customer' && ctx.actorId === order.customer_id)) {
+    throw AppError.forbidden('You can only pay for your own orders', 'FORBIDDEN_OWNERSHIP');
+  }
+  const event = {
+    id: `evt_demo_${uuid()}`,
+    type: 'payment.succeeded',
+    data: { order_id: order.id, amount: order.total },
+  };
+  const raw = JSON.stringify(event);
+  const header = await buildSignatureHeader(webhookSecret, raw);
+  const verified = await verifySignature({
+    header,
+    rawBody: new TextEncoder().encode(raw),
+    secret: webhookSecret,
+    toleranceSeconds: conf.webhookToleranceSeconds,
+  });
+  if (!verified.ok) throw AppError.unavailable('Demo payment could not be signed', 'PAYMENT_NOT_APPLIED');
+  const outcome = unwrap(await coordinator(env).applyPayment(WebhookEventSchema.parse(event), verified.timestamp));
+  if (outcome.kind === 'processed') {
+    return {
+      received: true,
+      event_id: event.id,
+      status: 'processed',
+      order_id: outcome.orderId,
+      payment_status: outcome.paymentStatus,
+      order_status: outcome.orderStatus,
+    };
+  }
+  if (outcome.kind === 'ignored')
+    return { received: true, event_id: event.id, status: 'ignored', reason: outcome.reason, order_id: outcome.orderId };
+  throw AppError.conflict('Payment was not applied', 'PAYMENT_NOT_APPLIED', { outcome: outcome.kind });
+}

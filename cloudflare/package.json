@@ -1,0 +1,27 @@
+{
+  "name": "tomato-live-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tomato Live on Cloudflare Workers: API, dispatch coordinator (Durable Object), Queues, D1, Cron and the web app",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "dev": "npm run build:web && wrangler dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build:web && vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:seed:sql": "node scripts/seed-sql.mjs > .seed.sql",
+    "deploy": "npm run build:web && wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.13.28"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  }
+}
