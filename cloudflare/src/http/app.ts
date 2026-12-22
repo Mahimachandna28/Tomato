@@ -36,6 +36,7 @@ import {
 } from './context';
 import { AppError, errorBody, parse, unwrap } from './errors';
 import { serveStatic } from './static';
+import { POLICIES, rateLimit } from './rate-limit';
 
 const orderId = uuidParam('order id');
 const riderId = uuidParam('rider id');
@@ -137,18 +138,18 @@ export function createApp() {
   app.get('/docs/', (c) => c.html(DOCS_HTML, 200, { 'Content-Security-Policy': DOCS_CSP }));
 
   // ---------------------------------------------------------------------- auth
-  app.post('/api/auth/register', async (c) => {
+  app.post('/api/auth/register', rateLimit(POLICIES.auth), async (c) => {
     const input = parse(RegisterSchema, await jsonBody(c));
     return c.json(await authService.register(c.env.DB, cfg(c), requireSecrets(cfg(c)).jwtSecret, input), 201);
   });
-  app.post('/api/auth/login', async (c) => {
+  app.post('/api/auth/login', rateLimit(POLICIES.auth), async (c) => {
     const input = parse(LoginSchema, await jsonBody(c));
     return c.json(await authService.login(c.env.DB, cfg(c), requireSecrets(cfg(c)).jwtSecret, input));
   });
   app.get('/api/auth/me', authenticate, async (c) => c.json({ user: await authService.me(c.env.DB, c.get('auth')) }));
 
   // -------------------------------------------------------------------- orders
-  app.post('/api/orders', authenticate, authorize('customer'), async (c) => {
+  app.post('/api/orders', authenticate, authorize('customer'), rateLimit(POLICIES.orderCreate), async (c) => {
     const key = readIdempotencyKey(c.req.header('Idempotency-Key'));
     const input = parse(CreateOrderSchema, normalizeCreateOrderBody(await jsonBody(c)));
     const { order, replayed, statusCode } = await ordersService.create(c.env.DB, cfg(c), c.get('auth'), input, key);
@@ -193,7 +194,7 @@ export function createApp() {
     const q = parse(NearbyQuery, c.req.query());
     return c.json({ riders: await ridersService.nearby(c.env.DB, cfg(c), q.lat, q.lng, q.radius_km, q.limit) });
   });
-  app.post('/api/riders/:id/location', authenticate, authorize('rider'), async (c) => {
+  app.post('/api/riders/:id/location', authenticate, authorize('rider'), rateLimit(POLICIES.location), async (c) => {
     const id = parse(riderId, c.req.param('id'));
     const ping = parse(LocationPingSchema, await jsonBody(c));
     return c.json(await ridersService.recordLocation(c.env.DB, c.get('auth'), id, ping));
@@ -238,7 +239,7 @@ export function createApp() {
   });
 
   // ------------------------------------------------------------------- support
-  app.post('/api/support/ask', authenticate, authorize('customer', 'admin'), async (c) => {
+  app.post('/api/support/ask', authenticate, authorize('customer', 'admin'), rateLimit(POLICIES.support), async (c) => {
     const input = parse(AskSchema, await jsonBody(c));
     return c.json(await askSupport(c.env.DB, cfg(c), c.get('auth'), input));
   });
@@ -248,7 +249,7 @@ export function createApp() {
   });
 
   // ------------------------------------------------------------------ payments
-  app.post('/api/payments/webhook', async (c) => {
+  app.post('/api/payments/webhook', rateLimit(POLICIES.webhook), async (c) => {
     const conf = cfg(c);
     const { webhookSecret } = requireSecrets(conf);
     const raw = new Uint8Array(await c.req.arrayBuffer());

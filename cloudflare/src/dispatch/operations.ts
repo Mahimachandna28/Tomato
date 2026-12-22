@@ -698,9 +698,27 @@ export async function acceptOffer(
     throw AppError.conflict('Order is already assigned to another rider', 'ORDER_ALREADY_ASSIGNED');
   }
   const rider = await db
-    .prepare('SELECT name, capacity, active_count FROM riders WHERE id = ?')
-    .bind(riderId)
-    .first<{ name: string; capacity: number; active_count: number }>();
+    .prepare(
+      `SELECT name, capacity, active_count,
+              (last_seen_at IS NULL OR last_seen_at < ${NOW_MS} - ?) AS stale
+         FROM riders WHERE id = ?`,
+    )
+    .bind(ops.conf.riderOfflineAfterSeconds * 1000, riderId)
+    .first<{ name: string; capacity: number; active_count: number; stale: number }>();
+  if (rider && rider.stale) {
+    // No GPS for RIDER_OFFLINE_AFTER_SECONDS: the rider is offline and must not
+    // receive the order, even if the per-minute sweep has not run yet.
+    await closeOffer(
+      ops,
+      offer,
+      'CANCELLED',
+      'rider_offline',
+      { type: 'dispatch.offer_cancelled', reason: 'rider_offline' },
+      true,
+    );
+    await ops.enqueue({ order_id: orderId, trigger: 'rider_offline' });
+    throw AppError.conflict('Rider is offline: send a location update before accepting offers', 'RIDER_OFFLINE');
+  }
   if (!rider || rider.active_count >= rider.capacity) {
     await closeOffer(
       ops,

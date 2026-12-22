@@ -49,6 +49,15 @@
   // pending offers are cancelled), overdue offers expire, and READY orders
   // without a rider are re-dispatched. Exact 30 s offer expiry is a Durable
   // Object alarm, not this cron.
+  // Bonus: rate limiting (Workers Rate Limiting binding; same policies as the Node backend).
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_ORDER_CREATE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_LOCATION", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_SUPPORT", "namespace_id": "1004", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_WEBHOOK", "namespace_id": "1005", "simple": { "limit": 6000, "period": 60 } }
+  ],
+
   "triggers": { "crons": ["* * * * *"] },
 
   "observability": { "enabled": true },

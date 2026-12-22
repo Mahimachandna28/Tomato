@@ -91,6 +91,41 @@ describe('tracking', () => {
     expect(admin.body.status).toBe('DELIVERED');
   });
 
+  it('heartbeats, live location, ETA that changes as the rider moves, ordered ids', async () => {
+    await parkAllRiders();
+    const a = await actors({ riders: 1, restaurants: 1, customers: 1 });
+    const rider = a.riders[0]!;
+    const rest = a.restaurants[0]!;
+    const o = await readyOrder(a);
+    const offer = await waitForOffer(rider, o.id);
+    expect(
+      (await call('POST', `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, { token: rider.token })).status,
+    ).toBe(200);
+    const restRow = (await call('GET', '/api/restaurants', { token: a.customers[0]!.token })).body.restaurants.find(
+      (r: { id: string }) => r.id === rest.id,
+    );
+    // start ~4 km from the restaurant
+    await place(rider.id, rider.token, restRow.lat + 0.036, restRow.lng);
+    const stream = readSse(`/api/orders/${o.id}/track?access_token=${a.customers[0]!.token}`, {}, 4000);
+    await new Promise((r) => setTimeout(r, 700));
+    await place(rider.id, rider.token, restRow.lat + 0.001, restRow.lng); // now ~0.1 km away
+    await new Promise((r) => setTimeout(r, 700));
+    expect((await setStatus(rider.token, o.id, 'PICKED_UP')).status).toBe(200);
+    const res = await stream;
+    expect(res.status).toBe(200);
+    expect(res.text).toMatch(/^: heartbeat /m);
+    const ev = events(res.text);
+    const snap = ev.find((e) => e.event === 'snapshot')!;
+    const loc = ev.find((e) => e.event === 'location')!;
+    expect(loc.data.lat).toBeCloseTo(restRow.lat + 0.001, 6);
+    const etas = [snap.data.eta.eta_seconds, ...ev.filter((e) => e.event === 'eta').map((e) => e.data.eta_seconds)];
+    expect(etas.length).toBeGreaterThan(1);
+    expect(Math.min(...etas.slice(1))).toBeLessThan(etas[0]); // closer rider -> shorter ETA
+    expect(ev.some((e) => e.event === 'status' && e.data.status === 'PICKED_UP')).toBe(true);
+    const ids = ev.filter((e) => e.id && e.event !== 'snapshot').map((e) => Number(e.id));
+    expect([...ids].sort((x, y) => x - y)).toEqual(ids);
+  });
+
   it('GET /api/orders/:id/eta returns grounded ETA fields', async () => {
     const a = await actors({ riders: 0, restaurants: 1, customers: 1 });
     const o = (
