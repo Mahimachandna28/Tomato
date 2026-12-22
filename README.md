@@ -135,7 +135,13 @@ Notes:
 
 ## Deployment
 
-The frontend goes on Vercel and the backend on Render: the API and the dispatch worker run as two separate, always-running services. PostgreSQL is on Neon and Redis is a Render Key Value store with `noeviction`. `render.yaml` (Render Blueprint) and `web/vercel.json` hold the configuration. Steps, secrets, the hosting-plan requirements and the pre-deployment test record are in [docs/deployment.md](docs/deployment.md).
+**Cloudflare (free plan, recommended).** The whole app runs as one Worker: the web app via Workers Static Assets, the API on Hono, state in D1, a Durable Object that serializes dispatch, Queues for dispatch jobs, DO alarms for the 30 s offer expiry, and a per-minute Cron Trigger for offline riders. Nothing sleeps and the target cost is ₹0. Code, tests and Wrangler config are in [`cloudflare/`](cloudflare); architecture, free-tier limits and steps are in [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+
+```bash
+cd cloudflare && npm ci && npm test && npm run deploy
+```
+
+**Vercel + Render (Node backend).** The frontend goes on Vercel and the backend on Render: the API and the dispatch worker run as two separate, always-running services. PostgreSQL is on Neon and Redis is a Render Key Value store with `noeviction`. `render.yaml` (Render Blueprint) and `web/vercel.json` hold the configuration. Steps, secrets, the hosting-plan requirements and the pre-deployment test record are in [docs/deployment.md](docs/deployment.md).
 
 To build the web app for a separate host:
 
@@ -283,6 +289,7 @@ web/                        browser app (index.html + ES modules in assets/), bu
 render.yaml                 Render Blueprint: API, worker, Redis
 scripts/simulate.ts         HTTP load simulation
 tests/                      unit · integration · concurrency
+cloudflare/                 Cloudflare Worker port (Hono, D1, Durable Object, Queue, Cron) and its workerd tests
 docs/                       design documents and evaluation matrix
 ```
 
@@ -292,5 +299,6 @@ docs/                       design documents and evaluation matrix
 - [docs/dispatch-design.md](docs/dispatch-design.md): outbox, candidate selection, offers, expiry, batching and surge, recovery
 - [docs/database-design.md](docs/database-design.md): schema, constraints, locking and indexes
 - [docs/api.md](docs/api.md): endpoint reference, error codes, SSE events, webhook signing
+- [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md): Cloudflare Workers + D1 + Durable Objects + Queues deployment, race prevention, free-tier limits
 - [docs/deployment.md](docs/deployment.md): Vercel + Render + Neon + Redis deployment and its verification
 - [docs/evaluation-matrix.md](docs/evaluation-matrix.md): each requirement and its test evidence (PASS / FAIL / NOT VERIFIED)
