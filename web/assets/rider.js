@@ -7,7 +7,7 @@ const SPEEDS = [
   { id: 'demo', label: 'Demo (90 km/h)', kmph: 90 },
   { id: 'turbo', label: 'Turbo (180 km/h)', kmph: 180 },
 ];
-const PING_MS = 2000;
+const PING_MS = 5000; // challenge: rider location every 5 s
 const ARRIVED_KM = 0.03;
 
 function store(riderId) {
