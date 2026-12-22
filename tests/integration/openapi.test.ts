@@ -29,6 +29,8 @@ const ROUTES: [string, string][] = [
   ['post', '/api/support/ask'],
   ['get', '/api/support/delays'],
   ['post', '/api/eval/actors'],
+  ['post', '/api/eval/payments/{orderId}/succeed'],
+  ['get', '/api/restaurants'],
 ];
 
 describe('OpenAPI documentation', () => {
@@ -62,7 +64,7 @@ describe('OpenAPI documentation', () => {
   it('every mounted route answers (no route is documented but missing)', async () => {
     const id = '00000000-0000-4000-8000-000000000000';
     for (const [method, path] of ROUTES) {
-      const url = path.replace('{id}', id).replace('{offerId}', id);
+      const url = path.replace('{id}', id).replace('{offerId}', id).replace('{orderId}', id);
       const res = await (request(app) as unknown as Record<string, (u: string) => request.Test>)[method]!(url);
       expect(res.body?.error?.code, `${method} ${url}`).not.toBe('ROUTE_NOT_FOUND');
     }

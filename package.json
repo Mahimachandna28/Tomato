@@ -25,8 +25,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "simulate": "tsx scripts/simulate.ts",
     "postinstall": "prisma generate",
-    "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"prisma/seed.ts\"",
-    "format:check": "prettier --check --no-error-on-unmatched-pattern \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"prisma/seed.ts\""
+    "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"prisma/seed.ts\" \"web/**/*.{js,css,html}\"",
+    "format:check": "prettier --check --no-error-on-unmatched-pattern \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"prisma/seed.ts\" \"web/**/*.{js,css,html}\""
   },
   "license": "MIT",
   "dependencies": {

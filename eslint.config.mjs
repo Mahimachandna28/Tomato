@@ -16,6 +16,11 @@ export default tseslint.config(
     },
   },
   {
+    // Web app: plain ES modules that run in the browser.
+    files: ['web/**/*.js'],
+    languageOptions: { sourceType: 'module', globals: { ...globals.browser } },
+  },
+  {
     files: ['scripts/**/*.ts', 'prisma/seed.ts'],
     rules: { 'no-console': 'off' },
   },

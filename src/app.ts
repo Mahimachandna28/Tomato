@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
@@ -52,6 +53,30 @@ export function createApp(): Express {
     swaggerUi.serve,
     swaggerUi.setup(openApiSpec as unknown as swaggerUi.JsonObject, { customSiteTitle: 'Tomato Live API' }),
   );
+  // Web app (static, no build step): served from web/ with a strict self-only CSP.
+  const webDir = path.resolve(__dirname, '..', 'web');
+  const webHelmet = helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+  });
+  app.get(['/', '/index.html'], webHelmet, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(webDir, 'index.html'));
+  });
+  app.use('/assets', webHelmet, express.static(path.join(webDir, 'assets'), { fallthrough: true, maxAge: 0 }));
+
   app.use(helmet());
   app.use(
     cors({

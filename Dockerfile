@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/prisma ./prisma
+COPY --chown=node:node web ./web
 COPY --chown=node:node package.json prisma.config.ts ./
 USER node
 EXPOSE 3000 3001

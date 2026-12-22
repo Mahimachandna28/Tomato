@@ -52,6 +52,7 @@ export const openApiSpec = {
     { name: 'Orders' },
     { name: 'Tracking' },
     { name: 'Payments' },
+    { name: 'Restaurants' },
     { name: 'Riders' },
     { name: 'Offers' },
     { name: 'Support' },
@@ -678,6 +679,39 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/restaurants': {
+      get: {
+        tags: ['Restaurants'],
+        security: bearer,
+        summary: 'Restaurant directory (any signed-in user)',
+        responses: {
+          200: {
+            description: 'Restaurants, open ones first',
+            content: json({
+              type: 'object',
+              properties: {
+                restaurants: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: uuid,
+                      name: { type: 'string' },
+                      address: { type: 'string', nullable: true },
+                      lat: { type: 'number' },
+                      lng: { type: 'number' },
+                      prep_minutes: { type: 'integer' },
+                      is_open: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+          401: E[401],
+        },
+      },
+    },
     '/api/support/delays': {
       get: {
         tags: ['Support'],
@@ -740,6 +774,38 @@ export const openApiSpec = {
           400: E[400],
           401: err('X-Eval-Key required', 'EVAL_KEY_INVALID', 'Missing or invalid X-Eval-Key'),
           404: err('EVAL_MODE disabled', 'ROUTE_NOT_FOUND', 'Route POST /api/eval/actors not found'),
+        },
+      },
+    },
+    '/api/eval/payments/{orderId}/succeed': {
+      post: {
+        tags: ['Evaluation'],
+        security: bearer,
+        summary: 'Demo payment provider (EVAL_MODE=true only; 404 otherwise)',
+        description:
+          'For the web app and demos: the server builds a `payment.succeeded` event for the order total, signs it with PAYMENT_WEBHOOK_SECRET and runs it through the same signature verification and webhook handler as POST /api/payments/webhook. Customer (own order) or admin.',
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: uuid }],
+        responses: {
+          200: {
+            description: 'Event processed (or ignored if the order was already paid)',
+            content: json(
+              {
+                type: 'object',
+                properties: {
+                  event_id: { type: 'string' },
+                  status: { type: 'string', enum: ['processed', 'ignored'] },
+                  payment_status: { type: 'string' },
+                  order_status: { type: 'string' },
+                  reason: { type: 'string' },
+                },
+              },
+              { event_id: 'evt_demo_…', status: 'processed', payment_status: 'SUCCEEDED', order_status: 'PLACED' },
+            ),
+          },
+          400: E[400],
+          401: E[401],
+          403: E[403],
+          404: E[404],
         },
       },
     },

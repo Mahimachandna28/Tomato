@@ -3,7 +3,10 @@ import { Router, type RequestHandler } from 'express';
 import { env } from '../../config/env';
 import { AppError } from '../../common/errors/app-error';
 import { asyncHandler } from '../../common/utils/async-handler';
+import { authenticate, authorize, requireAuth } from '../../middleware/auth';
 import { parse } from '../../middleware/validate';
+import { uuidParam } from '../../common/validators/common';
+import { simulatePaymentSucceeded } from './demo-payment';
 import { CreateActorsSchema } from './eval.schemas';
 import { createEvalActors } from './eval.service';
 
@@ -29,5 +32,16 @@ evalRouter.post(
   asyncHandler(async (req, res) => {
     const input = parse(CreateActorsSchema, req.body ?? {});
     res.status(201).json(await createEvalActors(input));
+  }),
+);
+
+/** Demo payment provider for the web app: signs and applies a payment.succeeded event. */
+evalRouter.post(
+  '/payments/:orderId/succeed',
+  authenticate,
+  authorize('customer', 'admin'),
+  asyncHandler(async (req, res) => {
+    const orderId = parse(uuidParam('order id'), req.params.orderId);
+    res.json(await simulatePaymentSucceeded(requireAuth(req), orderId));
   }),
 );
