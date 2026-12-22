@@ -10,6 +10,7 @@ A backend for food delivery dispatch and real-time order tracking. Customers pla
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
 - [Local development](#local-development)
 - [Web app](#web-app)
+- [Deployment](#deployment)
 - [Configuration](#configuration)
 - [Tests](#tests)
 - [Simulation](#simulation)
@@ -131,6 +132,16 @@ Notes:
 - Menus are a fixed demo catalogue chosen per restaurant in the browser (`web/assets/menu.js`), because the API stores items on each order rather than in a menu table.
 - Live tracking uses `EventSource` on `/api/orders/:id/track?access_token=…`, so it reconnects and replays missed events by itself.
 - The page is served with a strict CSP (`script-src 'self'`, `connect-src 'self'`, no inline scripts or styles), and all API data is inserted as text, never as HTML.
+
+## Deployment
+
+The frontend goes on Vercel and the backend on Render: the API and the dispatch worker run as two separate, always-running services. PostgreSQL is on Neon and Redis is a Render Key Value store with `noeviction`. `render.yaml` (Render Blueprint) and `web/vercel.json` hold the configuration. Steps, secrets, the hosting-plan requirements and the pre-deployment test record are in [docs/deployment.md](docs/deployment.md).
+
+To build the web app for a separate host:
+
+```bash
+TOMATO_API_URL=https://<your-api>.onrender.com node web/build.mjs   # → web/dist
+```
 
 ## Configuration
 
@@ -268,7 +279,8 @@ src/
   gateways/                 SSE gateway
   docs/openapi.ts           OpenAPI 3 specification
 prisma/                     schema, migrations (CHECKs, partial indexes), seed
-web/                        browser app (index.html + ES modules in assets/)
+web/                        browser app (index.html + ES modules in assets/), build.mjs + vercel.json
+render.yaml                 Render Blueprint: API, worker, Redis
 scripts/simulate.ts         HTTP load simulation
 tests/                      unit · integration · concurrency
 docs/                       design documents and evaluation matrix
@@ -280,4 +292,5 @@ docs/                       design documents and evaluation matrix
 - [docs/dispatch-design.md](docs/dispatch-design.md): outbox, candidate selection, offers, expiry, batching and surge, recovery
 - [docs/database-design.md](docs/database-design.md): schema, constraints, locking and indexes
 - [docs/api.md](docs/api.md): endpoint reference, error codes, SSE events, webhook signing
+- [docs/deployment.md](docs/deployment.md): Vercel + Render + Neon + Redis deployment and its verification
 - [docs/evaluation-matrix.md](docs/evaluation-matrix.md): each requirement and its test evidence (PASS / FAIL / NOT VERIFIED)
