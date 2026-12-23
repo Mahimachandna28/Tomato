@@ -167,6 +167,14 @@ checked from the exported D1 rows of the run's 300 orders:
 | Re-dispatch after reject/expiry (via queue) | p50 1.16 s, p95 1.88 s, max 2.23 s |
 | Duplicate webhooks / idempotent retries | 24 → 409, 11 → same order |
 | Location writes | 2,057, p50 70 ms, p95 296 ms |
+
+Then deployed to **production** (version `f9760b0a`, built from commit
+`41532c7`): live smoke **71/71** (nearest rider offered via the queue in 3.9 s;
+5 concurrent accepts → one assignment; accept after 31.3 s → 410 and the order
+re-offered to the next rider; rider offline exactly 60 s after its last ping by
+the D1 clock: last ping 08:05:41.09 UTC, OFFLINE at the 08:06:41 poll, ONLINE at
+the poll 5 s earlier), read-only audit **52/52**, browser journey **45/45**,
+0 Worker errors.
 Local runs (miniflare) before and after fix 2: READY → first offer p50 13.8 s → 0.64 s, both with 0 violations.
 
 ## 5. Realtime tracking and ETA

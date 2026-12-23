@@ -86,11 +86,11 @@ The additions are listed below. Existing endpoints, response formats, the order 
 
 ## Test results (23 December 2026)
 
-Production Worker version `2d48066b` (staging `e33ec502`).
+Production Worker version `f9760b0a` (staging `6734c40e`), after the queue-only dispatch fix; the suites below were re-run on it with the same results (Worker tests now 84/84).
 
 | Suite | Result |
 |---|---|
-| Cloudflare Worker tests (`cd cloudflare && npm test`) | **79 / 79** passed. Includes the storefront tests: catalogue, pricing, coupons, option rules, 5 concurrent checkouts → 1 order, refusals, Razorpay create/reuse/verify/duplicate/failure/webhook/live-key refusal, partner menu, addresses, rider offline, admin, OpenAPI coverage, page headers |
+| Cloudflare Worker tests (`cd cloudflare && npm test`) | **84 / 84** passed. Includes the storefront tests: catalogue, pricing, coupons, option rules, 5 concurrent checkouts → 1 order, refusals, Razorpay create/reuse/verify/duplicate/failure/webhook/live-key refusal, partner menu, addresses, rider offline, admin, OpenAPI coverage, page headers |
 | Node tests (`npm test`) | **188 / 188** passed |
 | Typecheck (root, web, Worker) · ESLint · Prettier | clean |
 | Browser journey, local `wrangler dev` | **45 / 45** |
