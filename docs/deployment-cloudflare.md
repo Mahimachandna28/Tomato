@@ -42,7 +42,7 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
 | Express | Hono on Workers | Express needs a long-running Node server |
 | PostgreSQL + Prisma | D1 (SQLite) with plain SQL | Prisma's engine and TCP Postgres don't fit the free plan; D1 is free |
 | `SELECT … FOR UPDATE` row locks | keyed locks (per order, per rider) inside one DispatchCoordinator DO + compare-and-set D1 batches + constraints | D1 has no row locks; one DO instance is the serialization point |
-| Redis GEO | bounding box + haversine on D1 | no Redis on Workers |
+| Redis GEO | bounding box on D1, ordered nearest-first in SQL before the candidate limit, exact haversine check | no Redis on Workers |
 | BullMQ worker + transactional outbox | Queue `tomato-dispatch` + cron recovery | no always-on worker process |
 | BullMQ delayed job for 30 s expiry | DO alarm at the earliest offer deadline | exact timing without polling |
 | Redis rider heartbeat (60 s TTL) | `last_seen_at` checked at query time + cron sweep | same 60 s rule |
@@ -61,6 +61,11 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
   riders run alongside. The offer-expiry alarm and the cron sweep take the lock
   exclusively. A transition re-reads the order's rider under its order lock (only
   an accept, which holds that lock, can assign one) and retries if it moved.
+- **Dispatch only in the queue consumer.** A READY transition, a rejection, a
+  refused accept, the offer-expiry alarm, the cron sweep and a rider going
+  offline only send a job to `tomato-dispatch`; the consumer calls the
+  coordinator's `dispatch`, the only caller of `dispatchOrder`. No HTTP request
+  runs dispatch (`test/queue-dispatch.test.ts`).
 - **Why keyed, not global.** A D1 round trip takes ~30–40 ms and an operation
   makes 4–9 of them, so one global lock capped the coordinator at ~4–6
   operations/s: under the 300-order load test, status changes waited 8–15 s.

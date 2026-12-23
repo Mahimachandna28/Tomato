@@ -10,12 +10,11 @@ import {
   acceptOffer,
   applyPaymentEvent,
   dispatchOrder,
-  expireOverdue,
+  expireAndRequeue,
   goOffline,
+  maintain,
   nextOfferExpiry,
   rejectOffer,
-  stuckOrders,
-  sweepOfflineRiders,
   transition,
   type DispatchResult,
   type OpsCtx,
@@ -35,7 +34,8 @@ import {
  *
  * Offer expiry: the object keeps one alarm at the earliest PENDING offer's
  * deadline (+250 ms). When it fires, overdue offers are expired by the D1
- * clock and the orders are re-dispatched to the next nearest rider.
+ * clock and the orders are queued; the queue consumer offers each one to the
+ * next nearest rider. Dispatch runs only in the queue consumer.
  */
 export class DispatchCoordinator extends DurableObject<Env> {
   private readonly lock = new KeyedLock();
@@ -190,22 +190,15 @@ export class DispatchCoordinator extends DurableObject<Env> {
     return this.locked('exclusive', (ops) => goOffline(ops, riderId), true);
   }
 
-  /** Cron (every minute): offline riders, overdue offers, stuck READY orders. */
+  /** Cron (every minute): offline riders, overdue offers, stuck READY orders (re-queued, not dispatched here). */
   maintenance() {
     return this.locked(
       'exclusive',
       async (ops) => {
-        const offline = await sweepOfflineRiders(ops);
-        const expired = await expireOverdue(ops);
-        const redo = new Set([...offline.orders, ...expired, ...(await stuckOrders(ops))]);
-        const results: Record<string, string> = {};
-        for (const orderId of redo) results[orderId] = (await dispatchOrder(ops, orderId)).kind;
-        const summary = {
-          riders_offline: offline.riders.length,
-          offers_expired: expired.length,
-          redispatched: results,
-        };
-        if (offline.riders.length || expired.length || redo.size) log('info', 'maintenance', summary);
+        const summary = await maintain(ops);
+        if (summary.riders_offline || summary.offers_expired || summary.requeued.length) {
+          log('info', 'maintenance', summary);
+        }
         return summary;
       },
       true,
@@ -223,7 +216,7 @@ export class DispatchCoordinator extends DurableObject<Env> {
     return Date.now() - t;
   }
 
-  /** Exact 30 s expiry: expire overdue offers and offer each order to the next rider. */
+  /** Exact 30 s expiry: expire overdue offers and queue each order for the next rider. */
   async alarm(): Promise<void> {
     // A coordinator instance that was replaced (renamed) keeps any alarm it
     // had set. It never receives RPCs any more, so it never stored the live
@@ -233,11 +226,8 @@ export class DispatchCoordinator extends DurableObject<Env> {
     await this.locked(
       'exclusive',
       async (ops) => {
-        const orders = await expireOverdue(ops);
-        for (const orderId of orders) {
-          const r = await dispatchOrder(ops, orderId);
-          log('info', 'offer expired; re-dispatched', { order_id: orderId, result: r.kind });
-        }
+        const orders = await expireAndRequeue(ops);
+        if (orders.length) log('info', 'offers expired; orders queued for the next rider', { orders });
       },
       true,
     );

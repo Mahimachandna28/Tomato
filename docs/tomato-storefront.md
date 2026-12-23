@@ -81,7 +81,7 @@ The additions are listed below. Existing endpoints, response formats, the order 
   - `payment_attempts`
 - **Seeding:** `POST /api/admin/catalog/seed` (admin) seeds 12 restaurants and 84 dishes. It is idempotent and never overwrites menu edits.
 - **Orders:** checkout orders are created by the same `ordersService.create` (same transaction, idempotency and events). `total` is the server-computed amount payable. The delivery fee and GST are also stored as order lines so restaurants and riders see them. The full breakdown (subtotal, fee, GST, coupon discount) is in `order_checkouts` and served by `GET /api/orders/:id/details`.
-- **Rider availability:** `POST /api/riders/:id/availability {online:false}` releases a rider's pending offers and re-dispatches those orders.
+- **Rider availability:** `POST /api/riders/:id/availability {online:false}` releases a rider's pending offers and queues those orders for dispatch (the queue consumer offers them to the next rider, never the request itself).
 - **Endpoints:** all of them are in `/docs` (OpenAPI, 49 paths). A test checks that every storefront route is documented.
 
 ## Test results (23 December 2026)

@@ -370,23 +370,47 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
 
   for (const radiusKm of searchRadii(conf.dispatchRadiusKm, conf.dispatchMaxRadiusKm)) {
     const box = boundingBox(pickup, radiusKm);
+    // Nearest first *before* the LIMIT: the SQL orders by an equirectangular
+    // distance (exact enough to rank within a few km) and drops excluded or
+    // fully booked riders, so a crowded area can never cut the nearest
+    // eligible rider. Haversine below gives the exact distance and radius check.
+    const lngScale = Math.cos((pickup.lat * Math.PI) / 180);
     const rows = (
       await db
         .prepare(
-          `SELECT r.id, r.capacity, r.active_count, r.last_lat, r.last_lng,
-                  (SELECT count(*) FROM delivery_offers o
-                    WHERE o.rider_id = r.id AND o.status = 'PENDING' AND o.expires_at > ?) AS pending
-             FROM riders r
-            WHERE r.status = 'ONLINE' AND r.last_seen_at >= ? AND r.active_count < r.capacity
-              AND r.last_lat BETWEEN ? AND ? AND r.last_lng BETWEEN ? AND ?
-            LIMIT ${MAX_CANDIDATES}`,
+          `SELECT id, capacity, active_count, last_lat, last_lng, pending FROM (
+             SELECT r.id, r.capacity, r.active_count, r.last_lat, r.last_lng,
+                    (SELECT count(*) FROM delivery_offers o
+                      WHERE o.rider_id = r.id AND o.status = 'PENDING' AND o.expires_at > ?) AS pending,
+                    (r.last_lat - ?) * (r.last_lat - ?) + ((r.last_lng - ?) * ?) * ((r.last_lng - ?) * ?) AS d2
+               FROM riders r
+              WHERE r.status = 'ONLINE' AND r.last_seen_at >= ? AND r.active_count < r.capacity
+                AND r.last_lat BETWEEN ? AND ? AND r.last_lng BETWEEN ? AND ?
+                AND r.id NOT IN (SELECT value FROM json_each(?))
+           )
+           WHERE active_count + pending < capacity
+           ORDER BY d2, id
+           LIMIT ${MAX_CANDIDATES}`,
         )
-        .bind(now, onlineSince, box.minLat, box.maxLat, box.minLng, box.maxLng)
+        .bind(
+          now,
+          pickup.lat,
+          pickup.lat,
+          pickup.lng,
+          lngScale,
+          pickup.lng,
+          lngScale,
+          onlineSince,
+          box.minLat,
+          box.maxLat,
+          box.minLng,
+          box.maxLng,
+          JSON.stringify([...excluded]),
+        )
         .all<RiderCandRow>()
     ).results;
 
     const candidates: Candidate[] = rows
-      .filter((r) => !excluded.has(r.id))
       .map((r) => ({
         riderId: r.id,
         distanceKm: haversineKm({ lat: r.last_lat, lng: r.last_lng }, pickup),
@@ -1079,8 +1103,48 @@ export async function goOffline(
       true,
     );
   }
-  for (const orderId of new Set(offers.map((o) => o.order_id))) await dispatchOrder(ops, orderId);
+  // Re-dispatch goes through the queue, never inside this HTTP request.
+  for (const orderId of new Set(offers.map((o) => o.order_id))) {
+    await ops.enqueue({ order_id: orderId, trigger: 'rider_offline' });
+  }
   return { status: 'OFFLINE', offers_cancelled: offers.length };
+}
+
+/**
+ * Offer-expiry alarm: expires overdue offers by the D1 clock and queues each
+ * affected order for dispatch to the next rider (the queue consumer offers it).
+ */
+export async function expireAndRequeue(ops: OpsCtx): Promise<string[]> {
+  const orders = await expireOverdue(ops);
+  for (const orderId of orders) await ops.enqueue({ order_id: orderId, trigger: 'offer_expired' });
+  return orders;
+}
+
+/**
+ * Cron sweep (every minute): riders silent for RIDER_OFFLINE_AFTER_SECONDS go
+ * OFFLINE and their offers are cancelled, overdue offers expire, and READY
+ * orders without a live offer (lost message, no rider earlier) are queued for
+ * dispatch again. Dispatch itself always runs in the queue consumer.
+ */
+export async function maintain(ops: OpsCtx): Promise<{
+  riders_offline: number;
+  offers_expired: number;
+  requeued: string[];
+}> {
+  const offline = await sweepOfflineRiders(ops);
+  const expired = await expireOverdue(ops);
+  const offlineOrders = new Set(offline.orders);
+  const expiredOrders = new Set(expired);
+  const redo = new Set([...offline.orders, ...expired, ...(await stuckOrders(ops))]);
+  for (const orderId of redo) {
+    const trigger = offlineOrders.has(orderId)
+      ? 'rider_offline'
+      : expiredOrders.has(orderId)
+        ? 'offer_expired'
+        : 'recovery';
+    await ops.enqueue({ order_id: orderId, trigger });
+  }
+  return { riders_offline: offline.riders.length, offers_expired: expired.length, requeued: [...redo] };
 }
 
 /** READY, unassigned orders with no live offer (lost queue message, no rider earlier). */

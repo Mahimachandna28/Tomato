@@ -92,7 +92,7 @@ same order; final state 300/300 DELIVERED, all `payment_status=SUCCEEDED`.
 
 ## 3. Location store
 
-- Pings: the rider app sends every 5 s (`web/assets/rider.js`, `PING_MS = 5000`); the load test used `--ping_ms 5000`.
+- Pings: the evaluator and the load test ping every 5 s (`--ping_ms 5000`); the TOMATO rider app (`web/src/pages/rider.tsx`) sends one every 4 s. The location rate limit is 120 per minute **per rider**, so 5 s pings from many riders behind one IP are never throttled.
 - Stored: lat/lng and a server (D1 clock) timestamp: `test/audit.test.ts` "location store" checks the coordinates to 6 decimals and `recorded_at` within 10 s.
 - Nearest riders: sorted by distance, stale (> 60 s) riders excluded (same test; production check "results sorted by distance").
 - Offline after 60 s: rider marked OFFLINE by the cron sweep (live smoke earlier: OFFLINE after 62 s); accept refused immediately once stale (fix 3).
@@ -138,6 +138,35 @@ and, if they still race, by the one-PENDING-offer-per-order unique index
 (`test/dispatch.test.ts`, `test/audit.test.ts`). Retries: "no rider" →
 delayed retries 2, 4, 8, 16, 30 s, then the per-minute cron; failures →
 `msg.retry`, then DLQ `tomato-dispatch-dlq`.
+
+**Dispatch only in the queue consumer (23 December 2026).** A read-only audit
+found three paths that called dispatch directly instead of queueing it: the
+offer-expiry alarm, the per-minute cron, and `goOffline` (inside the
+`POST /api/riders/:id/availability` request). All three now only expire or
+cancel and send a queue job (`expireAndRequeue`, `maintain`, `goOffline` in
+`cloudflare/src/dispatch/operations.ts`); `dispatchOrder` is reached only from
+the queue consumer. The same audit found that the candidate query applied
+`LIMIT 200` before ordering, so with more than 200 free riders in the search box
+the nearest could be cut; it now filters excluded and fully booked riders and
+orders by distance in SQL before the limit. Regression tests
+(`cloudflare/test/queue-dispatch.test.ts`) fail on the old code and pass on the
+new: with 205 riders the old query offered the order to a rider ~1.1 km away
+instead of the one 55 m away.
+
+Re-run on **staging** with the fixed build (version `6734c40e`), same command,
+checked from the exported D1 rows of the run's 300 orders:
+
+| Metric | Result |
+|---|---|
+| Orders created / delivered | 300 / 300 in 131 s (137 deliveries/min) |
+| Double assignments / orders with > 1 ACCEPTED offer | **0 / 0** |
+| Capacity violations | **0** (peak 2 per rider, capacity 2) |
+| Accepted after expiry (D1 clock) | **0**; late accepts 6 attempted → 6 × 410 |
+| Offer TTL (expires_at − created_at) | 30,000 ms for every offer |
+| READY → first offer (via queue) | p50 1.41 s, p95 2.45 s, max 2.89 s |
+| Re-dispatch after reject/expiry (via queue) | p50 1.16 s, p95 1.88 s, max 2.23 s |
+| Duplicate webhooks / idempotent retries | 24 → 409, 11 → same order |
+| Location writes | 2,057, p50 70 ms, p95 296 ms |
 Local runs (miniflare) before and after fix 2: READY → first offer p50 13.8 s → 0.64 s, both with 0 violations.
 
 ## 5. Realtime tracking and ETA
