@@ -223,7 +223,7 @@ describe('server-side pricing', () => {
 });
 
 describe('checkout orders', () => {
-  it('creates a server-priced order through the existing order service, idempotently', async () => {
+  it('creates a server-priced pending-payment checkout (not an order), idempotently', async () => {
     const token = a.customers[0]!.token;
     const body = {
       restaurant_id: rest('pasta-piazza').id,
@@ -238,31 +238,50 @@ describe('checkout orders', () => {
     const ids = new Set(results.map((r) => r.body.order.id));
     expect(ids.size).toBe(1);
     const { order, quote } = results[0]!.body;
-    expect(order).toMatchObject({ status: 'PLACED', payment_status: 'PENDING', total: quote.total });
+    // Payment-first: a checkout is a pending-payment record, never a placed order.
+    expect(order).toMatchObject({ status: 'AWAITING_PAYMENT', payment_status: 'PENDING', total: quote.total });
+    expect(order.status).not.toBe('PLACED');
     const names = order.items.map((i: { name: string }) => i.name);
     expect(names).toContain('Delivery fee');
     expect(names).toContain('Taxes (GST 5%)');
-    // The evaluated order API sees the same order.
-    const plain = await call('GET', `/api/orders/${order.id}`, { token });
-    expect(plain.body.total).toBe(quote.total);
-    const details = await call('GET', `/api/orders/${order.id}/details`, { token });
-    expect(details.status).toBe(200);
-    expect(details.body.pricing).toMatchObject({
+    // No order exists yet: the order API, restaurants and dispatch cannot see it.
+    expect((await call('GET', `/api/orders/${order.id}`, { token })).status).toBe(404);
+    const orderRows = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ n: number }>();
+    expect(orderRows!.n).toBe(0);
+    const pending = await call('GET', `/api/checkout/sessions/${order.id}`, { token });
+    expect(pending.status).toBe(200);
+    expect(pending.body.checkout).toMatchObject({
+      status: 'AWAITING_PAYMENT',
+      payment_status: 'PENDING',
+      order_id: null,
+    });
+    expect(pending.body.details.pricing).toMatchObject({
       subtotal: quote.subtotal,
       discount: 100,
       coupon: 'TOMATO50',
       total: quote.total,
     });
-    expect(details.body.contact).toMatchObject({ name: 'Asha Verma', phone: '9876543210', label: 'Home' });
-    expect(details.body.restaurant.slug).toBe('pasta-piazza');
-    // The restaurant sees it, another customer does not.
+    expect(pending.body.details.contact).toMatchObject({ name: 'Asha Verma', phone: '9876543210', label: 'Home' });
+    expect(pending.body.details.restaurant.slug).toBe('pasta-piazza');
+    expect(pending.body.order.timestamps.paid_at).toBeNull();
+    // The restaurant cannot read an unpaid checkout, nor can another customer.
     const owner = await login('restaurant4@tomato.local');
-    expect((await call('GET', `/api/orders/${order.id}/details`, { token: owner.token })).status).toBe(200);
-    expect((await call('GET', `/api/orders/${order.id}/details`, { token: a.customers[1]!.token })).status).toBe(403);
+    expect((await call('GET', `/api/checkout/sessions/${order.id}`, { token: owner.token })).status).toBe(403);
+    expect((await call('GET', `/api/orders/${order.id}/details`, { token: owner.token })).status).toBe(404);
+    const restaurantOrders = await call('GET', '/api/orders?limit=100', { token: owner.token });
+    expect(restaurantOrders.body.orders.map((o: { id: string }) => o.id)).not.toContain(order.id);
+    expect((await call('GET', `/api/checkout/sessions/${order.id}`, { token: a.customers[1]!.token })).status).toBe(
+      403,
+    );
+    // It is listed among the customer's unpaid checkouts.
+    const mine = await call('GET', '/api/checkout/sessions', { token });
+    expect(mine.body.checkouts.map((o: { id: string }) => o.id)).toContain(order.id);
     const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM order_checkouts WHERE order_id = ?')
       .bind(order.id)
       .first<{ n: number }>();
-    expect(count!.n).toBe(1);
+    expect(count!.n).toBe(0);
   });
 
   it('refuses stale totals, invalid coupons, bad phones, closed restaurants and far addresses', async () => {
@@ -300,13 +319,27 @@ describe('checkout orders', () => {
 });
 
 describe('Razorpay (test mode)', () => {
+  /**
+   * Razorpay API stub: order creation, plus the payment lookup and capture the
+   * Worker does after the Checkout signature. Register payments with pay().
+   */
   function stubRazorpay() {
     const real = globalThis.fetch;
+    const payments = new Map<string, { order_id: string; amount: number; currency: string; status: string }>();
     const calls: { url: string; auth: string | null; body: { amount: number; currency: string; receipt: string } }[] =
       [];
+    const lookups: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (!url.startsWith('https://api.razorpay.com/')) return real(input, init);
+      const m = url.match(/\/v1\/payments\/([^/]+)(\/capture)?$/);
+      if (m) {
+        lookups.push(url);
+        const p = payments.get(decodeURIComponent(m[1]!));
+        if (!p) return Response.json({ error: { code: 'BAD_REQUEST_ERROR' } }, { status: 400 });
+        if (m[2]) p.status = 'captured';
+        return Response.json({ id: m[1], ...p });
+      }
       const body = JSON.parse(String(init?.body));
       calls.push({ url, auth: new Headers(init?.headers).get('Authorization'), body });
       return Response.json({
@@ -316,7 +349,11 @@ describe('Razorpay (test mode)', () => {
         status: 'created',
       });
     });
-    return calls;
+    return Object.assign(calls, {
+      lookups,
+      pay: (id: string, order_id: string, amount: number, status = 'captured', currency = 'INR') =>
+        payments.set(id, { order_id, amount, currency, status }),
+    });
   }
 
   async function placedOrder(customer = 2) {
@@ -412,18 +449,26 @@ describe('Razorpay (test mode)', () => {
     });
     expect(forged.status).toBe(400);
     expect(forged.body.error.code).toBe('INVALID_PAYMENT_SIGNATURE');
-    expect((await call('GET', `/api/orders/${order.id}`, { token })).body.payment_status).toBe('PENDING');
+    expect((await call('GET', `/api/orders/${order.id}`, { token })).status).toBe(404); // still no order
+    expect(calls.lookups).toHaveLength(0); // a forged signature never reaches Razorpay
 
+    calls.pay('pay_T1', rzp, order.total * 100);
     const sig = await checkoutSignature(KEY_SECRET, rzp, 'pay_T1');
     const body = { order_id: order.id, razorpay_order_id: rzp, razorpay_payment_id: 'pay_T1', razorpay_signature: sig };
     const ok = await call('POST', '/api/payments/razorpay/verify', { token, body });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(ok.body).toMatchObject({
       verified: true,
+      confirmation: 'confirmed',
       payment_status: 'SUCCEEDED',
       order_status: 'PLACED',
       outcome: 'processed',
       refund_required: false,
+    });
+    expect(calls.lookups).toEqual([`https://api.razorpay.com/v1/payments/pay_T1`]); // confirmed server-side
+    expect((await call('GET', `/api/orders/${order.id}`, { token })).body).toMatchObject({
+      status: 'PLACED',
+      payment_status: 'SUCCEEDED',
     });
     const dup = await call('POST', '/api/payments/razorpay/verify', { token, body });
     expect(dup.status).toBe(200);
@@ -541,10 +586,17 @@ describe('Razorpay (test mode)', () => {
       body: { order_id: order.id, razorpay_order_id: rzp, reason: 'cancelled' },
     });
     expect(cancel.status).toBe(403);
-    const row = await env.DB.prepare('SELECT payment_status FROM orders WHERE id = ?')
+    expect(
+      (await call('POST', `/api/checkout/sessions/${order.id}/cancel`, { token: intruder, body: {} })).status,
+    ).toBe(403);
+    const row = await env.DB.prepare('SELECT status, payment_status FROM checkout_sessions WHERE id = ?')
       .bind(order.id)
-      .first<{ payment_status: string }>();
-    expect(row!.payment_status).toBe('PENDING');
+      .first<{ status: string; payment_status: string }>();
+    expect(row).toMatchObject({ status: 'AWAITING_PAYMENT', payment_status: 'PENDING' });
+    const orders = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ n: number }>();
+    expect(orders!.n).toBe(0);
   });
 
   it('webhook: a captured payment with the wrong amount is refused and the order stays unpaid', async () => {
@@ -566,10 +618,11 @@ describe('Razorpay (test mode)', () => {
     });
     expect(r.status).toBe(422);
     expect(r.body.error.code).toBe('AMOUNT_MISMATCH');
-    const row = await env.DB.prepare('SELECT payment_status FROM orders WHERE id = ?')
+    const row = await env.DB.prepare('SELECT status, payment_status FROM checkout_sessions WHERE id = ?')
       .bind(order.id)
-      .first<{ payment_status: string }>();
-    expect(row!.payment_status).toBe('PENDING');
+      .first<{ status: string; payment_status: string }>();
+    expect(row).toMatchObject({ status: 'AWAITING_PAYMENT', payment_status: 'PENDING' });
+    expect((await call('GET', `/api/orders/${order.id}`, { token })).status).toBe(404);
   });
 
   it('cancelled checkout keeps the order payable with a new attempt', async () => {

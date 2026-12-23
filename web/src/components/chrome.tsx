@@ -368,7 +368,14 @@ function UserMenu() {
           : [['/admin', 'Admin dashboard']];
   return (
     <div class="user-menu" ref={ref}>
-      <button type="button" class="avatar-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        class="avatar-btn"
+        aria-label={`Account menu: ${s.user.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         <span class="avatar" aria-hidden="true">
           {s.user.name.slice(0, 1).toUpperCase()}
         </span>

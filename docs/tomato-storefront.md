@@ -14,7 +14,7 @@ TOMATO is the customer-facing food delivery app on top of the Tomato Live backen
 | Restaurant | `/restaurant/:slug` (cover, logo, rating, delivery time and fee, cost for two, cuisines, offer, open/closed, menu sections, in-menu search, veg-only toggle, veg/non-veg marks, Bestseller tags) · `/restaurant/:slug/item/:item` (dish sheet: large photo, description, rating, ₹ price, customisation groups with required/optional/max rules, quantity) | `GET /api/catalog/restaurants/:slug` |
 | Cart and checkout | `/cart` (quantities, remove, coupons, bill estimate) · `/checkout` (saved or new address with area or GPS, contact and phone validation, notes, **server-verified bill**: item total, delivery fee, coupon, GST 5%, total) | `POST /api/checkout/quote`, `POST /api/checkout/orders` |
 | Payment | order page payment panel: Razorpay Checkout (test mode). The simulated test payment is shown to admins only, and the API accepts it only for evaluator test orders and admins | `/api/payments/razorpay/*`, `/api/eval/payments/:id/succeed` |
-| Customer | `/orders` (history, active/past filter) · `/orders/:id` (live map, rider, ETA, status timeline, bill, delivery details, cancel while PLACED, reorder, AI support) · `/account` (profile, saved addresses) | `GET /api/orders`, SSE `/api/orders/:id/track`, `/api/orders/:id/details`, `/api/me/*`, `/api/support/ask` |
+| Customer | `/orders` (history, active/past filter) · `/orders/:id` (live map, rider, ETA, status timeline, bill, delivery details, cancel while PLACED, reorder, AI support; unpaid checkouts show "Complete your payment" and appear under "Awaiting payment") · `/account` (profile, saved addresses) | `GET /api/orders`, SSE `/api/orders/:id/track`, `/api/orders/:id/details`, `/api/me/*`, `/api/support/ask` |
 | Rider | `/rider` (online/offline, device GPS or simulated GPS, offers with countdown, accept/reject, active deliveries with restaurant and customer details and call link, picked up / delivered, history, map, stats) | `/api/riders/:id`, `/offers`, `/location`, `/availability`, `POST /api/orders/:id/status` |
 | Restaurant partner | `/partner` (open/closed, prep time, live board New → Preparing → Ready → Out for delivery, accept/reject with reason, mark ready, hand over, history, menu management: stock toggle, edit name/description/price/bestseller, add dish, insights) | `/api/partner/*`, `POST /api/orders/:id/status` |
 | Admin | `/admin` (revenue, orders, AOV, riders online, delivery time and on-time rate, users; orders by status; payments and Razorpay attempts; live orders; tabs for orders with cancel, payments, customers, riders, restaurants with open/close) | `/api/admin/*`, `GET /api/orders` |
@@ -46,12 +46,17 @@ Role pages are guarded: signed-out visitors are sent to `/login?next=…`, and a
 
 The flow is server-driven. The browser only ever sees the public key id.
 
-1. The customer places an order, and the order page shows the payment panel.
-2. `POST /api/payments/razorpay/order` creates (or reuses) a Razorpay order for the exact server total, in paise, with the TOMATO order id as receipt.
+**Payment-first.** `POST /api/checkout/orders` creates a checkout with status `AWAITING_PAYMENT` (table `checkout_sessions`), not an order. Restaurants, riders, dispatch and the order state machine read only `orders`, so an unpaid checkout is invisible to them. The order (same id, `PLACED`, payment `SUCCEEDED`) is created once, in one D1 batch, only after the payment is verified on the server.
+
+1. The order page shows "Complete your payment" with an "Awaiting payment" badge. There is no timeline or tracking yet (`GET /api/checkout/sessions/:id`).
+2. `POST /api/payments/razorpay/order` creates (or reuses) a Razorpay order for the exact server total, in paise, with the TOMATO id as receipt.
 3. Razorpay Checkout opens (`checkout.razorpay.com/v1/checkout.js`).
-4. On success, `POST /api/payments/razorpay/verify` checks `HMAC_SHA256(order_id|payment_id, key_secret)` on the server and records the payment through the existing payment handler.
-5. If the customer closes the modal, or Checkout reports a failure, `POST /api/payments/razorpay/failure` records it. The page tells the customer that no money was taken and lets them retry.
-6. `POST /api/payments/razorpay/webhook` (signature `X-Razorpay-Signature`) handles `payment.captured`, `order.paid` and `payment.failed` as a backstop.
+4. On success, `POST /api/payments/razorpay/verify` checks `HMAC_SHA256(order_id|payment_id, key_secret)`. It then fetches the payment from Razorpay and checks that it belongs to this Razorpay order, is for the exact amount in INR, and is captured (an `authorized` payment is captured). Only then is the order placed. If Razorpay can't be reached, nothing is placed (`confirmation: "pending"`), and the page waits for the webhook.
+5. If the customer closes the modal, or Checkout reports a failure, `POST /api/payments/razorpay/failure` records it. The checkout stays payable, and the page offers "Retry payment".
+6. `POST /api/payments/razorpay/webhook` (signature `X-Razorpay-Signature`) handles `payment.captured` and `order.paid` (places the order if it isn't placed yet, else `duplicate`) and `payment.failed`.
+7. `POST /api/checkout/sessions/:id/cancel` abandons an unpaid checkout. A payment that still arrives afterwards (or a second payment) never creates an order. It is flagged `refund_required`.
+
+Orders created by the challenge `POST /api/orders` keep their contract (`PLACED` + payment `PENDING`, paid by the signed challenge webhook). The public challenge webhook secret can't pay a storefront checkout.
 
 **The challenge webhook `POST /api/payments/webhook` and its `X-Signature` format are unchanged.**
 

@@ -18,7 +18,11 @@ interface RzpOrder {
   prefill: { name: string; email: string; contact: string };
 }
 export type PayResult =
-  { kind: 'paid'; payment_status: string } | { kind: 'cancelled' } | { kind: 'failed'; reason: string };
+  | { kind: 'paid'; payment_status: string }
+  /** Razorpay accepted the payment but the server could not confirm it yet: the signed webhook will. */
+  | { kind: 'confirming' }
+  | { kind: 'cancelled' }
+  | { kind: 'failed'; reason: string };
 
 declare global {
   interface Window {
@@ -80,11 +84,15 @@ export async function payWithRazorpay(orderId: string, label: string): Promise<P
       handler: async (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
         settled = true;
         try {
-          const v = await api<{ payment_status: string }>('POST', '/api/payments/razorpay/verify', {
-            order_id: orderId,
-            ...r,
-          });
-          resolve({ kind: 'paid', payment_status: v.payment_status });
+          // The server checks the signature and confirms the payment with Razorpay before placing the order.
+          const v = await api<{ payment_status: string; confirmation?: string }>(
+            'POST',
+            '/api/payments/razorpay/verify',
+            { order_id: orderId, ...r },
+          );
+          resolve(
+            v.confirmation === 'pending' ? { kind: 'confirming' } : { kind: 'paid', payment_status: v.payment_status },
+          );
         } catch (e) {
           reject(e);
         }

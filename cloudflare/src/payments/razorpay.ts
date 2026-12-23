@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { AuthContext } from '../../../src/common/types/auth';
+import { checkoutSessions, loadSession } from '../catalog/checkout-session';
 import { coordinator } from '../dispatch/coordinator';
-import type { Env } from '../env';
+import { loadConfig, type Env } from '../env';
 import { AppError, unwrap } from '../http/errors';
 import { isUniqueViolation, uuid } from '../lib/db';
 import { log } from '../lib/log';
@@ -13,8 +14,13 @@ import { log } from '../lib/log';
  * - Only test key ids (rzp_test_...) are accepted. Live keys (rzp_live_...) and anything
  *   else are always refused; there is no switch that enables live payments.
  * - The key secret never leaves the Worker; the browser only gets the key id.
- * - A verified payment is applied through coordinator.applyPayment, the same path
- *   as the challenge webhook (POST /api/payments/webhook), which stays unchanged.
+ * - Payment-first: a storefront checkout is a pending-payment record (checkout_sessions).
+ *   A payment is applied only after server-side verification: the Checkout signature
+ *   is checked AND the payment is looked up with Razorpay (order, amount, currency,
+ *   captured), or a webhook signed with RAZORPAY_WEBHOOK_SECRET reports it captured.
+ *   Then checkoutSessions.confirmPaid places the order exactly once.
+ * - Orders created before payment-first (legacy, unpaid PLACED rows) are still paid
+ *   through coordinator.applyPayment, the challenge webhook path, which is unchanged.
  */
 const API = 'https://api.razorpay.com/v1';
 const enc = new TextEncoder();
@@ -78,24 +84,102 @@ interface AttemptRow {
   status: 'CREATED' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 }
 
-interface OrderCore {
+interface Payable {
   id: string;
   customer_id: string;
+  /** session: AWAITING_PAYMENT | PLACED | CANCELLED; legacy order: its order status */
   status: string;
   payment_status: string;
   total: number;
+  kind: 'session' | 'order';
 }
 
-async function ownedOrder(db: D1Database, ctx: AuthContext, orderId: string): Promise<OrderCore> {
-  const o = await db
-    .prepare('SELECT id, customer_id, status, payment_status, total FROM orders WHERE id = ?')
-    .bind(orderId)
-    .first<OrderCore>();
+/** A checkout (or legacy unpaid order) the signed-in customer owns. */
+async function ownedPayable(db: D1Database, ctx: AuthContext, id: string): Promise<Payable> {
+  const s = await loadSession(db, id);
+  const o: Payable | null = s
+    ? {
+        id: s.id,
+        customer_id: s.customer_id,
+        status: s.status,
+        payment_status: s.payment_status,
+        total: s.total,
+        kind: 'session',
+      }
+    : await db
+        .prepare("SELECT id, customer_id, status, payment_status, total, 'order' AS kind FROM orders WHERE id = ?")
+        .bind(id)
+        .first<Payable>();
   if (!o) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
   if (ctx.role !== 'customer' || o.customer_id !== ctx.actorId) {
     throw AppError.forbidden('You do not have access to this order', 'FORBIDDEN_OWNERSHIP');
   }
   return o;
+}
+
+async function statusOf(db: D1Database, id: string) {
+  const o = await db
+    .prepare('SELECT status, payment_status FROM orders WHERE id = ?')
+    .bind(id)
+    .first<{ status: string; payment_status: string }>();
+  if (o) return { order_status: o.status, payment_status: o.payment_status };
+  const s = await loadSession(db, id);
+  return {
+    order_status: s ? (s.status === 'CANCELLED' ? 'CANCELLED' : 'AWAITING_PAYMENT') : undefined,
+    payment_status: s?.payment_status,
+  };
+}
+
+interface RzpPayment {
+  id?: string;
+  order_id?: string;
+  amount?: number;
+  currency?: string;
+  status?: 'created' | 'authorized' | 'captured' | 'refunded' | 'failed';
+  error_description?: string;
+}
+
+/**
+ * Server-side confirmation of a payment with Razorpay: it must belong to the
+ * Razorpay order of this attempt, be for exactly the amount, in INR, and be
+ * captured (an authorized payment is captured here). null = Razorpay could
+ * not be reached; the signed webhook confirms the payment later.
+ */
+async function confirmWithRazorpay(
+  c: { keyId: string; keySecret: string },
+  attempt: AttemptRow,
+  paymentId: string,
+): Promise<{ ok: true } | { ok: false; reason: string; failed?: boolean } | null> {
+  const auth = { Authorization: `Basic ${btoa(`${c.keyId}:${c.keySecret}`)}` };
+  let p: RzpPayment;
+  try {
+    const res = await fetch(`${API}/payments/${encodeURIComponent(paymentId)}`, { headers: auth });
+    if (res.status >= 500) return null;
+    if (!res.ok) return { ok: false, reason: 'payment_not_found' };
+    p = (await res.json()) as RzpPayment;
+  } catch {
+    return null;
+  }
+  if (p.order_id !== attempt.provider_order_id) return { ok: false, reason: 'payment_for_another_order' };
+  if (p.amount !== attempt.amount * 100 || p.currency !== 'INR') return { ok: false, reason: 'amount_mismatch' };
+  if (p.status === 'failed') return { ok: false, reason: p.error_description ?? 'payment_failed', failed: true };
+  if (p.status === 'authorized') {
+    try {
+      const cap = await fetch(`${API}/payments/${encodeURIComponent(paymentId)}/capture`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: p.amount, currency: 'INR' }),
+      });
+      if (cap.status >= 500) return null;
+      const body = (await cap.json().catch(() => ({}))) as RzpPayment;
+      if (!cap.ok || body.status !== 'captured') return { ok: false, reason: 'capture_failed' };
+      return { ok: true };
+    } catch {
+      return null;
+    }
+  }
+  if (p.status !== 'captured') return { ok: false, reason: `payment_${p.status ?? 'unknown'}` };
+  return { ok: true };
 }
 
 export const CreatePaymentSchema = z.object({ order_id: z.string().uuid() });
@@ -127,8 +211,40 @@ function requireEnabled(env: Env) {
   return c as typeof c & { keyId: string; keySecret: string };
 }
 
-/** Applies a verified Razorpay payment exactly like a signed payment.succeeded webhook. */
+/**
+ * Applies a payment that has already been verified server-side. A checkout
+ * becomes an order exactly once; a legacy unpaid order is paid through the
+ * challenge webhook path (coordinator.applyPayment).
+ */
 async function applyCaptured(env: Env, db: D1Database, attempt: AttemptRow, paymentId: string) {
+  const markAttempt = () =>
+    db
+      .prepare(
+        `UPDATE payment_attempts SET status = 'SUCCEEDED', provider_payment_id = ?, error_code = NULL, error_reason = NULL, updated_at = ?
+          WHERE id = ? AND status <> 'SUCCEEDED'`,
+      )
+      .bind(paymentId, Date.now(), attempt.id)
+      .run();
+
+  if (await loadSession(db, attempt.order_id)) {
+    const r = await checkoutSessions.confirmPaid(db, loadConfig(env), attempt.order_id, {
+      eventId: `rzp_${paymentId}`,
+      paymentId,
+      amount: attempt.amount,
+      provider: 'razorpay',
+      raw: { razorpay_order_id: attempt.provider_order_id, razorpay_payment_id: paymentId },
+    });
+    if (r.kind === 'amount_mismatch') {
+      throw AppError.unprocessable('Payment amount does not match the order total', 'AMOUNT_MISMATCH');
+    }
+    if (r.kind === 'not_found') throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+    await markAttempt();
+    return {
+      outcome: r.kind === 'refund_required' ? 'ignored' : r.kind,
+      refund_required: r.kind === 'refund_required',
+    };
+  }
+
   const outcome = unwrap(
     await coordinator(env).applyPayment(
       {
@@ -145,13 +261,7 @@ async function applyCaptured(env: Env, db: D1Database, attempt: AttemptRow, paym
       Math.floor(Date.now() / 1000),
     ),
   );
-  await db
-    .prepare(
-      `UPDATE payment_attempts SET status = 'SUCCEEDED', provider_payment_id = ?, error_code = NULL, error_reason = NULL, updated_at = ?
-        WHERE id = ? AND status <> 'SUCCEEDED'`,
-    )
-    .bind(paymentId, Date.now(), attempt.id)
-    .run();
+  await markAttempt();
   // A second, different payment for an order that was already paid: flag it for a refund.
   let refundRequired = false;
   if (outcome.kind === 'ignored' && outcome.reason === 'already_paid') {
@@ -172,8 +282,9 @@ export const razorpayService = {
   /** Creates (or reuses) the Razorpay order for a TOMATO order and returns what Checkout needs. */
   async createOrder(env: Env, db: D1Database, ctx: AuthContext, orderId: string) {
     const c = requireEnabled(env);
-    const o = await ownedOrder(db, ctx, orderId);
-    if (o.payment_status === 'SUCCEEDED') throw AppError.conflict('This order is already paid', 'ALREADY_PAID');
+    const o = await ownedPayable(db, ctx, orderId);
+    if (o.payment_status === 'SUCCEEDED' || (o.kind === 'session' && o.status === 'PLACED'))
+      throw AppError.conflict('This order is already paid', 'ALREADY_PAID');
     if (o.status === 'CANCELLED') throw AppError.conflict('This order was cancelled', 'ORDER_CANCELLED');
     const existing = await db
       .prepare("SELECT * FROM payment_attempts WHERE order_id = ? AND status = 'CREATED'")
@@ -181,10 +292,11 @@ export const razorpayService = {
       .first<AttemptRow>();
     const user = await db
       .prepare(
-        `SELECT u.name, u.email, COALESCE(oc.contact_phone, c.phone) AS phone FROM customers c JOIN users u ON u.id = c.user_id
-           LEFT JOIN order_checkouts oc ON oc.order_id = ? WHERE c.id = ?`,
+        `SELECT u.name, u.email, COALESCE(cs.contact_phone, oc.contact_phone, c.phone) AS phone
+           FROM customers c JOIN users u ON u.id = c.user_id
+           LEFT JOIN checkout_sessions cs ON cs.id = ? LEFT JOIN order_checkouts oc ON oc.order_id = ? WHERE c.id = ?`,
       )
-      .bind(o.id, o.customer_id)
+      .bind(o.id, o.id, o.customer_id)
       .first<{ name: string; email: string; phone: string | null }>();
     const answer = (a: AttemptRow) => ({
       provider: 'razorpay',
@@ -251,10 +363,14 @@ export const razorpayService = {
     return answer(attempt);
   },
 
-  /** Verifies the Checkout handler's signature, then applies the payment (idempotent). */
+  /**
+   * The Checkout handler's result is never trusted on its own: the signature is
+   * checked with the key secret, then the payment is confirmed with Razorpay
+   * (order, exact amount, INR, captured) before anything is applied.
+   */
   async verify(env: Env, db: D1Database, ctx: AuthContext, input: z.infer<typeof VerifyPaymentSchema>) {
     const c = requireEnabled(env);
-    await ownedOrder(db, ctx, input.order_id);
+    await ownedPayable(db, ctx, input.order_id);
     const attempt = await db
       .prepare('SELECT * FROM payment_attempts WHERE provider_order_id = ? AND order_id = ?')
       .bind(input.razorpay_order_id, input.order_id)
@@ -265,23 +381,44 @@ export const razorpayService = {
       log('warn', 'razorpay signature rejected', { order_id: input.order_id });
       throw AppError.badRequest('Payment signature verification failed', 'INVALID_PAYMENT_SIGNATURE');
     }
+    const confirmed = await confirmWithRazorpay(c, attempt, input.razorpay_payment_id);
+    if (confirmed === null) {
+      // Razorpay unreachable: nothing is applied now; the signed webhook confirms it.
+      log('warn', 'razorpay payment lookup unavailable; waiting for webhook', { order_id: input.order_id });
+      return {
+        verified: false,
+        confirmation: 'pending',
+        order_id: input.order_id,
+        ...(await statusOf(db, input.order_id)),
+        outcome: 'pending_confirmation',
+        refund_required: false,
+      };
+    }
+    if (!confirmed.ok) {
+      log('warn', 'razorpay payment not confirmed', { order_id: input.order_id, reason: confirmed.reason });
+      if (confirmed.failed) await checkoutSessions.markFailed(db, input.order_id);
+      throw AppError.unprocessable(
+        confirmed.reason === 'amount_mismatch'
+          ? 'Payment amount does not match the order total'
+          : 'The payment could not be confirmed with Razorpay',
+        confirmed.reason === 'amount_mismatch' ? 'AMOUNT_MISMATCH' : 'PAYMENT_NOT_CONFIRMED',
+        { reason: confirmed.reason },
+      );
+    }
     const applied = await applyCaptured(env, db, attempt, input.razorpay_payment_id);
-    const order = await db
-      .prepare('SELECT status, payment_status FROM orders WHERE id = ?')
-      .bind(input.order_id)
-      .first<{ status: string; payment_status: string }>();
     return {
       verified: true,
+      confirmation: 'confirmed',
       order_id: input.order_id,
-      payment_status: order?.payment_status,
-      order_status: order?.status,
+      ...(await statusOf(db, input.order_id)),
       ...applied,
     };
   },
 
   /** Records a failed or cancelled Checkout (the order stays unpaid and can be paid again). */
   async failure(env: Env, db: D1Database, ctx: AuthContext, input: z.infer<typeof PaymentFailureSchema>) {
-    await ownedOrder(db, ctx, input.order_id);
+    await ownedPayable(db, ctx, input.order_id);
+    if (input.reason === 'failed') await checkoutSessions.markFailed(db, input.order_id);
     const r = await db
       .prepare(
         `UPDATE payment_attempts SET status = ?, error_code = ?, error_reason = ?, updated_at = ?
@@ -296,15 +433,13 @@ export const razorpayService = {
         input.order_id,
       )
       .run();
-    const order = await db
-      .prepare('SELECT payment_status FROM orders WHERE id = ?')
-      .bind(input.order_id)
-      .first<{ payment_status: string }>();
+    const st = await statusOf(db, input.order_id);
     return {
       recorded: (r.meta.changes ?? 0) > 0,
       order_id: input.order_id,
-      payment_status: order?.payment_status,
-      retry_allowed: order?.payment_status !== 'SUCCEEDED',
+      payment_status: st.payment_status,
+      order_status: st.order_status,
+      retry_allowed: st.payment_status !== 'SUCCEEDED' && st.order_status !== 'CANCELLED',
     };
   },
 
@@ -352,6 +487,7 @@ export const razorpayService = {
         )
         .bind(p.error_code ?? null, p.error_description ?? 'failed', Date.now(), attempt.id)
         .run();
+      await checkoutSessions.markFailed(db, attempt.order_id);
       return { received: true, status: 'processed', order_id: attempt.order_id, payment: 'failed' };
     }
     return { received: true, status: 'ignored', reason: 'unsupported_event' };

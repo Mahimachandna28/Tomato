@@ -21,7 +21,7 @@ import { paymentConfig, payWithRazorpay, simulatePayment, type PaymentConfig } f
 import { navigate, useRoute } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
-import type { Eta, LatLng, Order, OrderDetails, OrderStatus } from '../lib/types';
+import type { CheckoutView, Eta, LatLng, Order, OrderDetails, OrderStatus } from '../lib/types';
 
 const isFee = (name: string) => /^(Delivery fee|Taxes \(GST)/.test(name);
 
@@ -32,10 +32,15 @@ export function OrdersPage() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'active' | 'past'>('all');
+  const [unpaid, setUnpaid] = useState<CheckoutView['order'][]>([]);
   useEffect(() => {
     api<{ orders: Order[] }>('GET', '/api/orders?limit=100')
       .then((r) => setOrders(r.orders))
       .catch((e) => setErr(errorText(e)));
+    if (session.get()?.user?.role === 'customer')
+      api<{ checkouts: CheckoutView['order'][] }>('GET', '/api/checkout/sessions')
+        .then((r) => setUnpaid(r.checkouts))
+        .catch(() => undefined);
   }, []);
   const active = (o: Order) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED';
   const shown = (orders ?? []).filter((o) => (filter === 'all' ? true : filter === 'active' ? active(o) : !active(o)));
@@ -57,13 +62,45 @@ export function OrdersPage() {
         ))}
       </div>
       {err && <Notice kind="error">{err}</Notice>}
+      {unpaid.length > 0 && filter !== 'past' && (
+        <section class="stack" aria-labelledby="unpaid-h">
+          <h2 id="unpaid-h">Awaiting payment</h2>
+          <p class="muted small">Not sent to the restaurant yet. Complete the payment to place the order.</p>
+          {unpaid.map((o) => (
+            <Link key={o.id} href={`/orders/${o.id}?pay=1`} class="order-card">
+              <div class="order-card-top">
+                <div>
+                  <strong>{o.restaurant?.name}</strong>
+                  <small class="muted">
+                    {shortId(o.id)} · {dateTime(o.timestamps.created_at)}
+                  </small>
+                </div>
+                <StatusBadge status={o.status} />
+              </div>
+              <p class="muted truncate">
+                {o.items
+                  .filter((i) => !isFee(i.name))
+                  .map((i) => `${i.quantity} × ${i.name}`)
+                  .join(', ')}
+              </p>
+              <div class="order-card-foot">
+                <strong>{rupees(o.total)}</strong>
+                <span class={o.payment_status === 'FAILED' ? 'bad small' : 'warn small'}>
+                  {o.payment_status === 'FAILED' ? 'Payment failed · retry' : 'Complete payment'}
+                </span>
+              </div>
+            </Link>
+          ))}
+          {orders && orders.length > 0 && <h2>Orders</h2>}
+        </section>
+      )}
       {!orders && !err && (
         <div class="stack">
           <Skeleton h={110} r={16} />
           <Skeleton h={110} r={16} />
         </div>
       )}
-      {orders && shown.length === 0 && (
+      {orders && shown.length === 0 && !(unpaid.length > 0 && filter !== 'past') && (
         <Empty
           title={filter === 'active' ? 'No active orders' : 'No orders yet'}
           text="Hungry? Your next favourite meal is a few taps away."
@@ -228,7 +265,9 @@ function useTracking(orderId: string, onChange: () => void, enabled: boolean): L
   return live;
 }
 
-function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
+type Payable = Pick<Order, 'id' | 'total' | 'restaurant' | 'payment_status'>;
+
+function PaymentPanel({ order, onPaid }: { order: Payable; onPaid: () => void }) {
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [busy, setBusy] = useState<false | 'card' | 'sim'>(false);
   const [state, setState] = useState<{ kind: 'info' | 'warn' | 'error' | 'ok'; text: string } | null>(null);
@@ -248,7 +287,13 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
     try {
       const r = await payWithRazorpay(order.id, `Order ${shortId(order.id)} · ${order.restaurant.name}`);
       if (r.kind === 'paid') {
-        setState({ kind: 'ok', text: 'Payment successful. Verified by TOMATO.' });
+        setState({ kind: 'ok', text: 'Payment confirmed. Placing your order…' });
+        onPaid();
+      } else if (r.kind === 'confirming') {
+        setState({
+          kind: 'info',
+          text: 'Razorpay accepted your payment. We are confirming it; this page updates by itself in a moment.',
+        });
         onPaid();
       } else if (r.kind === 'cancelled')
         setState({ kind: 'warn', text: 'Payment cancelled. No money was taken. You can try again.' });
@@ -279,10 +324,10 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
   };
   return (
     <section class="panel pay-panel" aria-labelledby="pay-h">
-      <h2 id="pay-h">Complete your payment</h2>
-      <p class="muted">The restaurant starts cooking once your payment of {rupees(order.total)} is confirmed.</p>
-      {order.payment_status === 'FAILED' && (
-        <Notice kind="error">Your last payment attempt failed. You can try again.</Notice>
+      <h2 id="pay-h">Payment pending</h2>
+      <p class="muted">Pay {rupees(order.total)} securely to place your order.</p>
+      {order.payment_status === 'FAILED' && !state && (
+        <Notice kind="error">Your last payment attempt failed. No money was taken. You can try again.</Notice>
       )}
       {state && <Notice kind={state.kind}>{state.text}</Notice>}
       {!config ? (
@@ -290,7 +335,9 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
       ) : config.enabled ? (
         <>
           <button type="button" class="btn btn-primary btn-lg btn-block" onClick={pay} disabled={!!busy}>
-            {busy === 'card' ? 'Opening secure checkout…' : `Pay ${rupees(order.total)} with Razorpay`}
+            {busy === 'card'
+              ? 'Opening secure checkout…'
+              : `${order.payment_status === 'FAILED' || state?.kind === 'warn' || state?.kind === 'error' ? 'Retry payment' : 'Pay'} ${rupees(order.total)} with Razorpay`}
           </button>
           <p class="small muted center">
             {config.mode === 'test'
@@ -317,6 +364,179 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * An unpaid checkout. It is not an order yet: no restaurant, rider or order
+ * timeline exists until the payment is confirmed on the server.
+ */
+function PendingCheckout({ view, onChange }: { view: CheckoutView; onChange: () => Promise<void> }) {
+  const { order, details, checkout } = view;
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const cancelled = checkout.status === 'CANCELLED';
+  const restName = details.restaurant?.name ?? order.restaurant.name;
+  const pricing = details.pricing;
+
+  // A delayed confirmation (webhook) or a payment finished in another tab: check now and then.
+  useEffect(() => {
+    if (cancelled) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void onChange();
+    }, 5000);
+    return () => clearInterval(t);
+  }, [cancelled, order.id]);
+
+  const cancel = async () => {
+    setCancelBusy(true);
+    try {
+      await api('POST', `/api/checkout/sessions/${order.id}/cancel`, {});
+      setCancelOpen(false);
+      toast('Checkout cancelled. You were not charged.', 'ok');
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setCancelBusy(false);
+      await onChange();
+    }
+  };
+
+  return (
+    <main id="main" class="container page">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <Link href="/orders">My orders</Link> / <span>{shortId(order.id)}</span>
+      </nav>
+      <div class="od-head">
+        <div>
+          <h1>{cancelled ? 'Checkout cancelled' : 'Complete your payment'}</h1>
+          <p class="muted">
+            {restName} · {shortId(order.id)} · checkout started {timeAgo(order.timestamps.created_at)}
+          </p>
+        </div>
+        <div class="od-eta">
+          <StatusBadge status={order.status} />
+        </div>
+      </div>
+
+      <div class="od-grid">
+        <div class="stack">
+          {cancelled ? (
+            <>
+              <Notice kind="info">
+                This checkout was cancelled before payment, so no order was sent to {restName}.
+              </Notice>
+              {checkout.refund_required && (
+                <Notice kind="warn">
+                  A payment arrived after you cancelled. It was not used for an order and is flagged for a refund by our
+                  support team.
+                </Notice>
+              )}
+            </>
+          ) : (
+            <>
+              <div class="pending-note" role="status">
+                <span class="pending-ico" aria-hidden="true">
+                  ⏳
+                </span>
+                <p>
+                  <strong>Awaiting payment.</strong> Your order has not been sent to {restName} yet. The restaurant
+                  receives it as soon as your payment is confirmed, and live tracking starts then.
+                </p>
+              </div>
+              <PaymentPanel order={order} onPaid={() => void onChange()} />
+            </>
+          )}
+        </div>
+
+        <aside class="stack">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Order summary</h2>
+              {details.restaurant?.slug && <Link href={`/restaurant/${details.restaurant.slug}`}>Menu</Link>}
+            </div>
+            <ul class="od-items">
+              {(pricing?.lines ?? []).map((l, i) => (
+                <li key={i}>
+                  {l.is_veg !== null && <VegMark veg={!!l.is_veg} />}
+                  <span>
+                    {l.quantity} × {l.label}
+                  </span>
+                  <span>{rupees(l.line_total)}</span>
+                </li>
+              ))}
+            </ul>
+            {pricing && (
+              <div class="bill">
+                <div class="bill-row">
+                  <span>Item total</span>
+                  <span>{rupees(pricing.subtotal)}</span>
+                </div>
+                <div class="bill-row">
+                  <span>Delivery fee</span>
+                  <span>{rupees(pricing.delivery_fee)}</span>
+                </div>
+                {pricing.discount > 0 && (
+                  <div class="bill-row ok">
+                    <span>Discount{pricing.coupon ? ` (${pricing.coupon})` : ''}</span>
+                    <span>− {rupees(pricing.discount)}</span>
+                  </div>
+                )}
+                <div class="bill-row">
+                  <span>GST</span>
+                  <span>{rupees(pricing.tax)}</span>
+                </div>
+                <div class="bill-row bill-total">
+                  <span>{cancelled ? 'Total' : 'To pay'}</span>
+                  <span>{rupees(order.total)}</span>
+                </div>
+              </div>
+            )}
+            <p class="small">
+              Payment:{' '}
+              <strong class={order.payment_status === 'FAILED' ? 'bad' : 'warn'}>
+                {cancelled ? 'Not paid' : order.payment_status === 'FAILED' ? 'Last attempt failed' : 'Pending'}
+              </strong>
+            </p>
+          </section>
+          <section class="panel">
+            <h2>Delivery details</h2>
+            <p>
+              <strong>{details.contact.label ?? 'Address'}</strong>
+              <br />
+              <span class="muted">
+                {order.delivery.address ?? `${order.delivery.lat.toFixed(4)}, ${order.delivery.lng.toFixed(4)}`}
+              </span>
+            </p>
+            <p class="muted small">
+              {details.contact.name}
+              {details.contact.phone ? ` · ${details.contact.phone}` : ''}
+            </p>
+            {order.notes && <p class="small">Note: {order.notes}</p>}
+          </section>
+          {!cancelled && (
+            <button type="button" class="btn btn-ghost btn-danger" onClick={() => setCancelOpen(true)}>
+              Cancel checkout
+            </button>
+          )}
+        </aside>
+      </div>
+
+      <Modal open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel checkout">
+        <div class="confirm">
+          <h3>Cancel this checkout?</h3>
+          <p class="muted">You have not been charged, and nothing was sent to {restName}.</p>
+          <div class="row-end">
+            <button type="button" class="btn btn-ghost" onClick={() => setCancelOpen(false)}>
+              Keep it
+            </button>
+            <button type="button" class="btn btn-primary" onClick={() => void cancel()} disabled={cancelBusy}>
+              {cancelBusy ? 'Cancelling…' : 'Cancel checkout'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </main>
   );
 }
 
@@ -384,20 +604,55 @@ export function OrderDetailPage({ id }: { id: string }) {
   const r = useRoute();
   const data = useStore(catalog).data;
   const [order, setOrder] = useState<Order | null>(null);
+  const [pending, setPending] = useState<CheckoutView | null>(null);
   const [details, setDetails] = useState<OrderDetails | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('Changed my mind');
   const [cancelBusy, setCancelBusy] = useState(false);
 
+  const knownOrder = useRef(false);
+  const loadOrder = async () => {
+    // Until the id is known to be an order, ask for the order alone (it may still be a checkout).
+    const [o, d] = knownOrder.current
+      ? await Promise.all([
+          api<Order>('GET', `/api/orders/${id}`),
+          api<OrderDetails>('GET', `/api/orders/${id}/details`).catch(() => null),
+        ])
+      : await api<Order>('GET', `/api/orders/${id}`).then(async (x) => {
+          knownOrder.current = true;
+          return [x, await api<OrderDetails>('GET', `/api/orders/${id}/details`).catch(() => null)] as const;
+        });
+    setPending(null);
+    setOrder(o);
+    if (d) setDetails(d);
+  };
+  // Known to be an unpaid checkout (fresh from checkout, or already shown as one): ask for it first.
+  const checkoutFirst = useRef(r.query.get('pay') === '1');
+  const loadCheckout = async () => {
+    const v = await api<CheckoutView>('GET', `/api/checkout/sessions/${id}`);
+    if (v.checkout.status === 'PLACED') return loadOrder(); // paid: it is an order now
+    checkoutFirst.current = true;
+    setPending(v);
+  };
   const refresh = async () => {
+    const notFound = (e: unknown) => e instanceof ApiError && e.status === 404;
     try {
-      const [o, d] = await Promise.all([
-        api<Order>('GET', `/api/orders/${id}`),
-        api<OrderDetails>('GET', `/api/orders/${id}/details`).catch(() => null),
-      ]);
-      setOrder(o);
-      if (d) setDetails(d);
+      if (checkoutFirst.current) {
+        try {
+          return await loadCheckout();
+        } catch (e) {
+          if (!notFound(e)) throw e;
+          checkoutFirst.current = false;
+          return await loadOrder(); // an ordinary order (no checkout record)
+        }
+      }
+      try {
+        await loadOrder();
+      } catch (e) {
+        if (!notFound(e)) throw e;
+        await loadCheckout(); // no order yet: a checkout awaiting payment (payment-first)
+      }
     } catch (e) {
       setErr(errorText(e));
     }
@@ -429,6 +684,7 @@ export function OrderDetailPage({ id }: { id: string }) {
         />
       </main>
     );
+  if (pending) return <PendingCheckout view={pending} onChange={refresh} />;
   if (!order)
     return (
       <main id="main" class="container page" aria-busy="true">
@@ -515,11 +771,16 @@ export function OrderDetailPage({ id }: { id: string }) {
               : order.status === 'CANCELLED'
                 ? 'Order cancelled'
                 : needsPayment
-                  ? 'Almost there…'
-                  : statusLabel(order.status)}
+                  ? 'Complete your payment'
+                  : order.status === 'PLACED'
+                    ? 'Your order is placed!'
+                    : statusLabel(order.status)}
           </h1>
           <p class="muted">
-            {rest.name} · {shortId(order.id)} · placed {timeAgo(order.timestamps.created_at)}
+            {rest.name} · {shortId(order.id)} ·{' '}
+            {needsPayment
+              ? `created ${timeAgo(order.timestamps.created_at)}`
+              : `placed ${timeAgo(order.timestamps.paid_at ?? order.timestamps.created_at)}`}
           </p>
         </div>
         <div class="od-eta">
@@ -529,11 +790,21 @@ export function OrderDetailPage({ id }: { id: string }) {
               <span>estimated arrival{live.eta?.eta_at ? ` · ${clock(live.eta.eta_at)}` : ''}</span>
             </div>
           )}
-          <StatusBadge status={order.status} />
+          <StatusBadge status={needsPayment ? 'AWAITING_PAYMENT' : order.status} />
         </div>
       </div>
-      {r.query.get('pay') === '1' && needsPayment && (
-        <Notice kind="ok">Order placed with {rest.name}. Complete the payment so the kitchen can start.</Notice>
+      {r.query.get('pay') === '1' && !needsPayment && order.status === 'PLACED' && (
+        <Notice kind="ok">Payment confirmed. {rest.name} has received your order.</Notice>
+      )}
+      {needsPayment && (
+        <div class="pending-note" role="status">
+          <span class="pending-ico" aria-hidden="true">
+            ⏳
+          </span>
+          <p>
+            <strong>Awaiting payment.</strong> {rest.name} receives this order as soon as your payment is confirmed.
+          </p>
+        </div>
       )}
 
       <div class="od-grid">
@@ -585,10 +856,12 @@ export function OrderDetailPage({ id }: { id: string }) {
                 : 'A delivery partner will be assigned when your food is nearly ready.'}
             </Notice>
           )}
-          <section class="panel">
-            <h2>Order status</h2>
-            <Timeline o={order} />
-          </section>
+          {!needsPayment && (
+            <section class="panel">
+              <h2>Order status</h2>
+              <Timeline o={order} />
+            </section>
+          )}
           {order.status !== 'CANCELLED' && <SupportBox orderId={order.id} />}
         </div>
 

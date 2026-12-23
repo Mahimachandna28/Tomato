@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import type { AuthContext } from '../../../src/common/types/auth';
-import type { CreateOrderInput } from '../../../src/modules/orders/orders.schemas';
 import type { Config } from '../env';
 import { AppError } from '../http/errors';
 import { parseJson, uuid } from '../lib/db';
 import { ordersRepository } from '../orders/repository';
-import { canViewOrder, ordersService } from '../orders/service';
+import { canViewOrder } from '../orders/service';
+import { checkoutSessions } from './checkout-session';
 import { priceCart, QuoteSchema, type Quote, type QuoteInput } from './pricing';
 import { catalogService, haversineKm, SERVICE_RADIUS_KM } from './service';
 
@@ -47,9 +47,9 @@ export const checkoutService = {
   },
 
   /**
-   * Places a storefront order: prices the cart on the server, then creates the
-   * order through the same service as POST /api/orders (idempotency, payment
-   * row, order.placed event) with the price breakdown in the same D1 batch.
+   * Starts a storefront checkout: prices the cart on the server and creates a
+   * pending-payment record. No order exists until the payment is verified
+   * (see checkoutSessions.confirmPaid); the response status is AWAITING_PAYMENT.
    */
   async placeOrder(db: D1Database, conf: Config, ctx: AuthContext, input: CheckoutInput, key: string) {
     if (ctx.role !== 'customer' || !ctx.actorId) {
@@ -61,6 +61,12 @@ export const checkoutService = {
     if (haversineKm(input.address, profile) > SERVICE_RADIUS_KM) {
       throw AppError.unprocessable(`${profile.name} does not deliver to this address`, 'OUT_OF_DELIVERY_AREA');
     }
+    // Evaluator customers never order from real restaurants (same rule as POST /api/orders).
+    const realm = await db
+      .prepare('SELECT c.is_eval AS c, r.is_eval AS r FROM customers c, restaurants r WHERE c.id = ? AND r.id = ?')
+      .bind(ctx.actorId, input.restaurant_id)
+      .first<{ c: number; r: number }>();
+    if (!realm || realm.c !== realm.r) throw AppError.notFound('Restaurant not found', 'RESTAURANT_NOT_FOUND');
     const quote = priceCart(input, profile, menu);
     if (input.coupon && quote.coupon && !quote.coupon.valid) {
       throw AppError.unprocessable(quote.coupon.message, 'COUPON_INVALID', { quote });
@@ -76,36 +82,7 @@ export const checkoutService = {
     if (quote.tax > 0)
       lines.push({ name: `Taxes (GST ${quote.tax_rate_percent}%)`, unitPrice: quote.tax, quantity: 1 });
 
-    const orderInput: CreateOrderInput = {
-      restaurant_id: input.restaurant_id,
-      items: lines.map((l) => ({ name: l.name, unit_price: l.unitPrice, quantity: l.quantity })),
-      total: quote.total,
-      delivery: { lat: input.address.lat, lng: input.address.lng, address: input.address.address },
-      notes: input.notes,
-    };
-    const result = await ordersService.create(db, conf, ctx, orderInput, key, {
-      priced: { total: quote.total, items: lines },
-      extraStmts: (orderId, now) => [
-        db
-          .prepare(
-            `INSERT INTO order_checkouts (order_id, subtotal, delivery_fee, tax, discount, coupon, lines, contact_name, contact_phone, address_label, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(
-            orderId,
-            quote.subtotal,
-            netDelivery,
-            quote.tax,
-            quote.discount + quote.delivery_discount,
-            quote.coupon?.valid ? quote.coupon.code : null,
-            JSON.stringify(quote.lines),
-            input.contact.name,
-            input.contact.phone,
-            input.address.label,
-            now,
-          ),
-      ],
-    });
+    const result = await checkoutSessions.create(db, conf, ctx, input, key, { quote, lines, netDelivery });
     return { ...result, quote };
   },
 

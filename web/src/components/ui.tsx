@@ -329,6 +329,7 @@ export function Toasts() {
 }
 
 const STATUS_LABEL: Record<string, string> = {
+  AWAITING_PAYMENT: 'Awaiting payment',
   PLACED: 'Placed',
   ACCEPTED: 'Preparing',
   READY: 'Ready for pickup',

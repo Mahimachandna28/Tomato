@@ -153,6 +153,19 @@ export interface Order {
   >;
 }
 
+/** An unpaid storefront checkout (GET /api/checkout/sessions/:id). It is not an order yet. */
+export interface CheckoutView {
+  order: Omit<Order, 'status'> & { status: 'AWAITING_PAYMENT' | 'CANCELLED' };
+  details: OrderDetails;
+  checkout: {
+    id: string;
+    status: 'AWAITING_PAYMENT' | 'PLACED' | 'CANCELLED';
+    payment_status: PaymentStatus;
+    refund_required: boolean;
+    order_id: string | null;
+  };
+}
+
 export interface OrderDetails {
   order_id: string;
   restaurant: {

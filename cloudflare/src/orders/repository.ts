@@ -72,7 +72,15 @@ export const ordersRepository = {
     const clauses: string[] = [];
     const args: unknown[] = [];
     if (where.customerId) (clauses.push('o.customer_id = ?'), args.push(where.customerId));
-    if (where.restaurantId) (clauses.push('o.restaurant_id = ?'), args.push(where.restaurantId));
+    if (where.restaurantId) {
+      clauses.push('o.restaurant_id = ?');
+      args.push(where.restaurantId);
+      // Storefront orders created before payment-first that were never paid are not
+      // restaurant work. (Evaluator orders have no order_checkouts row: unchanged.)
+      clauses.push(
+        "NOT (o.payment_status <> 'SUCCEEDED' AND o.status = 'PLACED' AND EXISTS (SELECT 1 FROM order_checkouts oc WHERE oc.order_id = o.id))",
+      );
+    }
     if (where.riderId) (clauses.push('o.assigned_rider_id = ?'), args.push(where.riderId));
     if (where.status) (clauses.push('o.status = ?'), args.push(where.status));
     const sql = `${SELECT} ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''} ORDER BY o.created_at DESC LIMIT ?`;

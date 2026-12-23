@@ -18,6 +18,7 @@ import {
 import { QuoteSchema } from '../catalog/pricing';
 import { seedCatalog } from '../catalog/seed';
 import { catalogService } from '../catalog/service';
+import { checkoutSessions } from '../catalog/checkout-session';
 import { coordinator } from '../dispatch/coordinator';
 import { geocode, GeocodeSchema } from '../geo/geocode';
 import { readIdempotencyKey } from '../orders/service';
@@ -77,6 +78,25 @@ export function registerStorefront(app: Hono<AppEnv>) {
     );
     if (replayed) c.header('Idempotent-Replayed', 'true');
     return c.json({ order, quote }, statusCode as 201);
+  });
+  // Unpaid checkouts (pending-payment records). They become orders only after verified payment.
+  app.get('/api/checkout/sessions', authenticate, authorize('customer'), async (c) =>
+    c.json(await checkoutSessions.listAwaiting(c.env.DB, cfg(c), c.get('auth'))),
+  );
+  app.get('/api/checkout/sessions/:id', authenticate, authorize('customer', 'admin'), async (c) =>
+    c.json(await checkoutSessions.get(c.env.DB, cfg(c), c.get('auth'), parse(id('order id'), c.req.param('id')))),
+  );
+  app.post('/api/checkout/sessions/:id/cancel', authenticate, authorize('customer'), async (c) => {
+    const body = parse(z.object({ reason: z.string().trim().max(200).optional() }), (await jsonBody(c)) ?? {});
+    return c.json(
+      await checkoutSessions.cancel(
+        c.env.DB,
+        cfg(c),
+        c.get('auth'),
+        parse(id('order id'), c.req.param('id')),
+        body.reason,
+      ),
+    );
   });
   app.get('/api/orders/:id/details', authenticate, async (c) => {
     return c.json(

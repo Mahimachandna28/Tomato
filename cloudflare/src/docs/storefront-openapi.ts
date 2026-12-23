@@ -94,9 +94,9 @@ export const storefrontPaths = {
   '/api/checkout/orders': {
     post: {
       tags: ['Storefront'],
-      summary: 'Place an order from a cart; prices are recomputed on the server',
+      summary: 'Start checkout from a cart; prices are recomputed on the server',
       description:
-        'Returns 409 PRICE_CHANGED (with the new quote) when expected_total differs. Idempotent per Idempotency-Key.',
+        'Payment-first: creates a checkout with status AWAITING_PAYMENT, not an order. The order (same id, status PLACED) is created only after the payment is verified server-side (Razorpay signature + payment lookup, or a signed Razorpay webhook). Returns 409 PRICE_CHANGED (with the new quote) when expected_total differs. Idempotent per Idempotency-Key.',
       security: bearer,
       parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' } }],
       requestBody: body({
@@ -238,6 +238,39 @@ export const storefrontPaths = {
       security: bearer,
       requestBody: body({ type: 'object', properties: { name: { type: 'string' }, phone: { type: 'string' } } }),
       responses: { '200': json('Profile'), ...errors },
+    },
+  },
+  '/api/checkout/sessions': {
+    get: {
+      tags: ['Storefront'],
+      summary: "The customer's unpaid checkouts (last 7 days)",
+      description: 'Checkouts awaiting payment. They are not orders: no restaurant, rider or dispatch sees them.',
+      security: bearer,
+      responses: { '200': json('{ checkouts: [order-shaped, status AWAITING_PAYMENT] }'), ...errors },
+    },
+  },
+  '/api/checkout/sessions/{id}': {
+    get: {
+      tags: ['Storefront'],
+      summary: 'An unpaid (or abandoned) checkout',
+      description:
+        'Owner customer or admin. Once paid, checkout.status is PLACED and the order is served by GET /api/orders/{id} (same id).',
+      security: bearer,
+      parameters: [pathId('id')],
+      responses: { '200': json('{ order, details, checkout }'), ...errors },
+    },
+  },
+  '/api/checkout/sessions/{id}/cancel': {
+    post: {
+      tags: ['Storefront'],
+      summary: 'Abandon an unpaid checkout',
+      description: 'A payment that still arrives afterwards does not place an order; it is flagged for refund.',
+      security: bearer,
+      parameters: [pathId('id')],
+      requestBody: {
+        content: { 'application/json': { schema: { type: 'object', properties: { reason: { type: 'string' } } } } },
+      },
+      responses: { '200': json('{ order, details, checkout }'), ...errors },
     },
   },
   '/api/geocode': {

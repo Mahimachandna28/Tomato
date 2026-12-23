@@ -3329,6 +3329,29 @@ label,
   background: var(--bg-2);
   color: var(--ink-2);
 }
+.badge-awaiting_payment {
+  background: var(--crema);
+  color: var(--red-ink);
+  border-style: dashed;
+}
+
+/* unpaid checkout (payment-first) */
+.pending-note {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--ink);
+  border-radius: 16px;
+  background: var(--crema);
+}
+.pending-note p {
+  margin: 0;
+}
+.pending-note .pending-ico {
+  font-size: 1.4rem;
+  line-height: 1;
+}
 
 /* tabs become a pill segmented control */
 .tabs {
