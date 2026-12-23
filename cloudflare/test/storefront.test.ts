@@ -81,7 +81,23 @@ const pizzaLine = (qty = 2) => ({
 beforeAll(async () => {
   const seeded = await seedCatalog(env.DB, loadConfig(env));
   expect(seeded.restaurants).toBe(12);
-  a = await actors({ customers: 3, riders: 0, restaurants: 0 });
+  // Storefront shoppers are REAL customers (signed up normally), never evaluator actors:
+  // evaluator customers cannot order from real restaurants.
+  const customers: Actors['customers'] = [];
+  for (let i = 0; i < 3; i++) {
+    const reg = await call('POST', '/api/auth/register', {
+      headers: { 'cf-connecting-ip': `203.0.113.${50 + i}` },
+      body: {
+        role: 'customer',
+        email: `shopper${i}-${crypto.randomUUID()}@example.com`,
+        password: 'Sup3rSecret!',
+        name: `Shopper ${i}`,
+      },
+    });
+    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
+    customers.push({ id: reg.body.user.actor_id, token: reg.body.token });
+  }
+  a = { riders: [], restaurants: [], customers };
   const r = await call<Catalog>('GET', `/api/catalog?lat=${ADDRESS.lat}&lng=${ADDRESS.lng}`);
   expect(r.status).toBe(200);
   cat = r.body;
@@ -328,11 +344,30 @@ describe('Razorpay (test mode)', () => {
     expect(JSON.stringify(r.body)).not.toContain('secret');
   });
 
-  it('refuses live keys unless live payments are explicitly approved', () => {
-    const live = { RAZORPAY_KEY_ID: 'rzp_live_x', RAZORPAY_KEY_SECRET: 's' } as never;
-    expect(razorpayConfig(live)).toMatchObject({ enabled: false, mode: 'live', reason: 'LIVE_PAYMENTS_NOT_APPROVED' });
+  it('accepts Razorpay TEST keys only: live keys are always refused, with no override', () => {
+    const live = { RAZORPAY_KEY_ID: 'rzp_live_AbCdEf123456', RAZORPAY_KEY_SECRET: 's' } as never;
+    expect(razorpayConfig(live)).toMatchObject({ enabled: false, mode: 'test', reason: 'LIVE_KEYS_REFUSED' });
+    // the old opt-in variable no longer exists: still refused
     expect(razorpayConfig({ ...(live as object), RAZORPAY_ALLOW_LIVE: 'true' } as never)).toMatchObject({
+      enabled: false,
+      reason: 'LIVE_KEYS_REFUSED',
+    });
+    for (const bad of ['pk_test_123456', 'rzp_test_', 'rzp_test_<script>', 'RZP_TEST_ABCDEFG']) {
+      expect(razorpayConfig({ RAZORPAY_KEY_ID: bad, RAZORPAY_KEY_SECRET: 's' } as never)).toMatchObject({
+        enabled: false,
+        reason: 'INVALID_KEY_ID',
+      });
+    }
+    expect(
+      razorpayConfig({ RAZORPAY_KEY_ID: 'rzp_test_AbCdEf123456', RAZORPAY_KEY_SECRET: 's' } as never),
+    ).toMatchObject({
       enabled: true,
+      mode: 'test',
+      reason: null,
+    });
+    expect(razorpayConfig({ RAZORPAY_KEY_ID: 'rzp_test_AbCdEf123456' } as never)).toMatchObject({
+      enabled: false,
+      reason: 'NOT_CONFIGURED',
     });
     expect(razorpayConfig({} as never)).toMatchObject({ enabled: false, reason: 'NOT_CONFIGURED' });
   });
@@ -479,6 +514,62 @@ describe('Razorpay (test mode)', () => {
     expect(captured.body.outcome).toBe('processed');
     expect((await call('GET', `/api/orders/${order.id}`, { token })).body.payment_status).toBe('SUCCEEDED');
     expect((await call('POST', '/api/payments/razorpay/webhook', { raw: '{}' })).status).toBe(401);
+  });
+
+  it("another customer cannot start, verify or cancel a Razorpay payment for someone else's order", async () => {
+    stubRazorpay();
+    const order = await placedOrder(2);
+    const owner = a.customers[2]!.token;
+    const intruder = a.customers[0]!.token;
+    const rzp = (await call('POST', '/api/payments/razorpay/order', { token: owner, body: { order_id: order.id } }))
+      .body.razorpay_order_id;
+    const start = await call('POST', '/api/payments/razorpay/order', { token: intruder, body: { order_id: order.id } });
+    expect(start.status).toBe(403);
+    const paymentId = 'pay_Intruder01';
+    const verify = await call('POST', '/api/payments/razorpay/verify', {
+      token: intruder,
+      body: {
+        order_id: order.id,
+        razorpay_order_id: rzp,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: await checkoutSignature(KEY_SECRET, rzp, paymentId),
+      },
+    });
+    expect(verify.status).toBe(403);
+    const cancel = await call('POST', '/api/payments/razorpay/failure', {
+      token: intruder,
+      body: { order_id: order.id, razorpay_order_id: rzp, reason: 'cancelled' },
+    });
+    expect(cancel.status).toBe(403);
+    const row = await env.DB.prepare('SELECT payment_status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ payment_status: string }>();
+    expect(row!.payment_status).toBe('PENDING');
+  });
+
+  it('webhook: a captured payment with the wrong amount is refused and the order stays unpaid', async () => {
+    stubRazorpay();
+    const order = await placedOrder();
+    const token = a.customers[2]!.token;
+    const rzp = (await call('POST', '/api/payments/razorpay/order', { token, body: { order_id: order.id } })).body
+      .razorpay_order_id;
+    const raw = JSON.stringify({
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_Short01', order_id: rzp, amount: order.total * 100 - 100 } } },
+    });
+    const r = await call('POST', '/api/payments/razorpay/webhook', {
+      raw,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Razorpay-Signature': await webhookSignature(WEBHOOK_SECRET, raw),
+      },
+    });
+    expect(r.status).toBe(422);
+    expect(r.body.error.code).toBe('AMOUNT_MISMATCH');
+    const row = await env.DB.prepare('SELECT payment_status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ payment_status: string }>();
+    expect(row!.payment_status).toBe('PENDING');
   });
 
   it('cancelled checkout keeps the order payable with a new attempt', async () => {

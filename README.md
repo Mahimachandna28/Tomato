@@ -154,7 +154,7 @@ Every variable is listed and commented in [.env.example](.env.example). The impo
 | `JWT_SECRET` | — | HS256 signing key (≥ 32 chars; required) |
 | `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC secret for `X-Signature` on `/api/payments/webhook` |
 | `EVAL_MODE` | `false` | Enables `POST /api/eval/actors`; returns 404 when off |
-| `EVAL_API_KEY` | empty | Optional extra guard for eval routes (`X-Eval-Key`) |
+| `EVAL_API_KEY` | empty | Optional extra guard for eval routes (`X-Eval-Key`). Leave empty where the challenge evaluator runs: it sends no key |
 | `OFFER_TTL_SECONDS` | `30` | Offer lifetime (database clock) |
 | `RIDER_OFFLINE_AFTER_SECONDS` | `60` | Riders without a ping for this long are offline |
 | `BATCHING_ENABLED`, `SURGE_ENABLED` | `true` | Bonus dispatch features |
@@ -258,7 +258,7 @@ All endpoints are under `/api`. Every error has the same shape:
 | `GET /api/support/delays` | admin | stored delay classifications |
 | `GET /api/restaurants` | any signed-in user | restaurant directory |
 | `POST /api/eval/actors` | eval harness | only when `EVAL_MODE=true` |
-| `POST /api/eval/payments/:orderId/succeed` | customer (own order) / admin | demo payment; only when `EVAL_MODE=true` |
+| `POST /api/eval/payments/:orderId/succeed` | customer (own order) / admin | demo payment; only when `EVAL_MODE=true`. On Cloudflare: evaluator customers' own orders and admins only |
 
 Full reference: [docs/api.md](docs/api.md), and the interactive version at `/docs`.
 

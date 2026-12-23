@@ -330,7 +330,7 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
   const order = await db
     .prepare(
       `SELECT o.status, o.assigned_rider_id, o.dispatch_attempts, o.dispatch_status, o.delivery_lat, o.delivery_lng,
-              r.lat AS pickup_lat, r.lng AS pickup_lng
+              r.lat AS pickup_lat, r.lng AS pickup_lng, r.is_eval
          FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = ?`,
     )
     .bind(orderId)
@@ -343,6 +343,7 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
       delivery_lng: number;
       pickup_lat: number;
       pickup_lng: number;
+      is_eval: number;
     }>();
   if (!order) return { kind: 'order_missing' };
   if (order.status !== 'READY') return { kind: 'not_ready', status: order.status };
@@ -387,6 +388,7 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
               WHERE r.status = 'ONLINE' AND r.last_seen_at >= ? AND r.active_count < r.capacity
                 AND r.last_lat BETWEEN ? AND ? AND r.last_lng BETWEEN ? AND ?
                 AND r.id NOT IN (SELECT value FROM json_each(?))
+                AND r.is_eval = ?
            )
            WHERE active_count + pending < capacity
            ORDER BY d2, id
@@ -406,6 +408,8 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
           box.minLng,
           box.maxLng,
           JSON.stringify([...excluded]),
+          // Realm isolation: evaluator orders only go to evaluator riders and real orders only to real riders.
+          order.is_eval,
         )
         .all<RiderCandRow>()
     ).results;

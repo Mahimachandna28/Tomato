@@ -24,6 +24,10 @@ export interface Env {
   /** Google sign-in (optional; enabled when both values are set). */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Razorpay TEST mode (optional; Checkout is enabled when the key id and secret are set). */
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
 
   // Plain vars (all optional; defaults below match the Node backend's src/config/env.ts)
   [key: string]: unknown;
@@ -52,6 +56,8 @@ export function loadConfig(env: Env) {
     evalMode: bool(env.EVAL_MODE, false),
     evalApiKey: str(env.EVAL_API_KEY),
     evalTokenTtlSeconds: num(env.EVAL_TOKEN_TTL_SECONDS, 12 * 3600),
+    /** Max evaluator actors created per UTC day (protects the D1 write quota). */
+    evalDailyActorLimit: Math.max(0, num(env.EVAL_DAILY_ACTOR_LIMIT, 10_000)),
 
     offerTtlSeconds: num(env.OFFER_TTL_SECONDS, 30),
     dispatchRadiusKm: num(env.DISPATCH_RADIUS_KM, 5),

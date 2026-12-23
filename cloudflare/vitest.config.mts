@@ -15,6 +15,9 @@ export default defineConfig(async () => {
             JWT_SECRET: 'test-jwt-secret-that-is-long-enough-123456',
             PAYMENT_WEBHOOK_SECRET: 'whsec_aiopen_r2_test',
             EVAL_MODE: 'true',
+            // The suite creates many evaluator actors; the daily cap itself is tested in
+            // test/eval-security.test.ts against this configured limit.
+            EVAL_DAILY_ACTOR_LIMIT: '1000000',
             OFFER_TTL_SECONDS: '3',
             SSE_STREAM_SECONDS: '3',
             SSE_POLL_MS: '200',

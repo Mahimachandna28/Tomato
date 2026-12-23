@@ -14,11 +14,39 @@ const SPREAD_KM = { riders: 1.5, restaurants: 1, customers: 3 } as const;
 const CHUNK = 90;
 
 /**
+ * Atomically reserves `n` actors from today's (UTC) evaluator budget. The
+ * upsert only applies while the new total stays within the limit, so
+ * concurrent calls can never overshoot it.
+ */
+export async function reserveDailyActors(db: D1Database, conf: Config, n: number) {
+  const day = new Date().toISOString().slice(0, 10);
+  const limit = conf.evalDailyActorLimit;
+  const res = await db
+    .prepare(
+      `INSERT INTO eval_usage (day, actors) SELECT ?1, ?2 WHERE ?2 <= ?3
+       ON CONFLICT (day) DO UPDATE SET actors = actors + excluded.actors WHERE actors + excluded.actors <= ?3`,
+    )
+    .bind(day, n, limit)
+    .run();
+  if (res.meta.changes !== 1) {
+    const used =
+      (await db.prepare('SELECT actors FROM eval_usage WHERE day = ?').bind(day).first<{ actors: number }>())?.actors ??
+      0;
+    throw new AppError(429, 'EVAL_DAILY_LIMIT', 'Daily evaluator actor limit reached; try again tomorrow (UTC)', {
+      limit,
+      used,
+      requested: n,
+    });
+  }
+}
+
+/**
  * POST /api/eval/actors: real users + role rows in D1 and JWTs the normal
  * auth middleware accepts. Riders are created ONLINE at their position, so
  * dispatch can find them at once. Actors are token-only (no password login).
  */
 export async function createEvalActors(db: D1Database, conf: Config, jwtSecret: string, input: CreateActorsInput) {
+  await reserveDailyActors(db, conf, input.riders + input.restaurants + input.customers);
   const batch = uuid().slice(0, 8);
   const now = await dbNow(db);
   const make = (n: number, spread: number) =>
@@ -45,8 +73,8 @@ export async function createEvalActors(db: D1Database, conf: Config, jwtSecret: 
       user(r.userId, 'rider', r.n, `Eval Rider ${r.n}`),
       db
         .prepare(
-          `INSERT INTO riders (id, user_id, name, capacity, active_count, status, last_seen_at, last_lat, last_lng, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 0, 'ONLINE', ?, ?, ?, ?, ?)`,
+          `INSERT INTO riders (id, user_id, name, capacity, active_count, status, last_seen_at, last_lat, last_lng, created_at, updated_at, is_eval)
+           VALUES (?, ?, ?, ?, 0, 'ONLINE', ?, ?, ?, ?, ?, 1)`,
         )
         .bind(r.actorId, r.userId, `Eval Rider ${r.n}`, input.rider_capacity, now, r.lat, r.lng, now, now),
     );
@@ -56,7 +84,7 @@ export async function createEvalActors(db: D1Database, conf: Config, jwtSecret: 
       user(r.userId, 'restaurant', r.n, `Eval Restaurant ${r.n}`),
       db
         .prepare(
-          'INSERT INTO restaurants (id, user_id, name, lat, lng, prep_minutes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO restaurants (id, user_id, name, lat, lng, prep_minutes, created_at, updated_at, is_eval) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
         )
         .bind(r.actorId, r.userId, `Eval Restaurant ${r.n}`, r.lat, r.lng, conf.defaultPrepMinutes, now, now),
     );
@@ -66,7 +94,7 @@ export async function createEvalActors(db: D1Database, conf: Config, jwtSecret: 
       user(c.userId, 'customer', c.n, `Eval Customer ${c.n}`),
       db
         .prepare(
-          'INSERT INTO customers (id, user_id, default_lat, default_lng, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO customers (id, user_id, default_lat, default_lng, created_at, updated_at, is_eval) VALUES (?, ?, ?, ?, ?, ?, 1)',
         )
         .bind(c.actorId, c.userId, c.lat, c.lng, now, now),
     );
@@ -106,12 +134,23 @@ export async function simulatePaymentSucceeded(
   ctx: AuthContext,
   orderId: string,
 ) {
-  const order = await env.DB.prepare('SELECT id, customer_id, total FROM orders WHERE id = ?')
+  const order = await env.DB.prepare(
+    `SELECT o.id, o.customer_id, o.total, c.is_eval
+       FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = ?`,
+  )
     .bind(orderId)
-    .first<{ id: string; customer_id: string; total: number }>();
+    .first<{ id: string; customer_id: string; total: number; is_eval: number }>();
   if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
   if (ctx.role !== 'admin' && !(ctx.role === 'customer' && ctx.actorId === order.customer_id)) {
     throw AppError.forbidden('You can only pay for your own orders', 'FORBIDDEN_OWNERSHIP');
+  }
+  // Simulated payments are for evaluator-created customers (and admins) only.
+  // Real storefront customers pay through Razorpay (test mode).
+  if (ctx.role !== 'admin' && order.is_eval !== 1) {
+    throw AppError.forbidden(
+      'Simulated payments are only available for evaluator test orders; please pay with Razorpay',
+      'DEMO_PAYMENT_NOT_ALLOWED',
+    );
   }
   const event = {
     id: `evt_demo_${uuid()}`,

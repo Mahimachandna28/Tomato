@@ -783,7 +783,7 @@ export const openApiSpec = {
         security: bearer,
         summary: 'Demo payment provider (EVAL_MODE=true only; 404 otherwise)',
         description:
-          'For the web app and demos: the server builds a `payment.succeeded` event for the order total, signs it with PAYMENT_WEBHOOK_SECRET and runs it through the same signature verification and webhook handler as POST /api/payments/webhook. Customer (own order) or admin.',
+          'For the web app and demos: the server builds a `payment.succeeded` event for the order total, signs it with PAYMENT_WEBHOOK_SECRET and runs it through the same signature verification and webhook handler as POST /api/payments/webhook. Customer (own order) or admin. On the Cloudflare deployment only evaluator-created customers (POST /api/eval/actors) may use it for their own orders; real storefront customers get 403 DEMO_PAYMENT_NOT_ALLOWED and pay with Razorpay (test mode).',
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: uuid }],
         responses: {
           200: {

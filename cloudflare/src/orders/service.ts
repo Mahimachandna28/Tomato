@@ -137,15 +137,18 @@ export const ordersService = {
     const priced = internal?.priced ?? priceOrder(input, conf.defaultItemPrice);
     const [restaurant, customer] = await Promise.all([
       db
-        .prepare('SELECT id, is_open FROM restaurants WHERE id = ?')
+        .prepare('SELECT id, is_open, is_eval FROM restaurants WHERE id = ?')
         .bind(input.restaurant_id)
-        .first<{ id: string; is_open: number }>(),
+        .first<{ id: string; is_open: number; is_eval: number }>(),
       db
-        .prepare('SELECT id, default_lat, default_lng FROM customers WHERE id = ?')
+        .prepare('SELECT id, default_lat, default_lng, is_eval FROM customers WHERE id = ?')
         .bind(customerId)
-        .first<{ id: string; default_lat: number | null; default_lng: number | null }>(),
+        .first<{ id: string; default_lat: number | null; default_lng: number | null; is_eval: number }>(),
     ]);
-    if (!restaurant) throw AppError.notFound('Restaurant not found', 'RESTAURANT_NOT_FOUND');
+    // Evaluator actors and real actors never mix: an evaluator customer cannot
+    // order from a real restaurant and vice versa (reported as not found).
+    if (!restaurant || (customer && customer.is_eval !== restaurant.is_eval))
+      throw AppError.notFound('Restaurant not found', 'RESTAURANT_NOT_FOUND');
     if (!restaurant.is_open) throw AppError.conflict('Restaurant is not accepting orders', 'RESTAURANT_CLOSED');
     if (!customer) throw AppError.unauthorized('Customer profile no longer exists', 'INVALID_TOKEN');
 

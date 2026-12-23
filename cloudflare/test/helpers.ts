@@ -43,12 +43,19 @@ export interface Actors {
   customers: { id: string; token: string }[];
 }
 
+let actorCalls = 0;
 /** Creates actors through the evaluator endpoint. Riders are placed online near `near`. */
 export async function actors(
   counts: { riders?: number; restaurants?: number; customers?: number; rider_capacity?: number },
   near = NEAR,
 ): Promise<Actors> {
-  const r = await call<Actors>('POST', '/api/eval/actors', { body: { ...counts, near } });
+  // A distinct client IP per call, like separate evaluator runs: the per-IP rate limit on
+  // this endpoint is tested on its own in test/eval-security.test.ts.
+  const ip = `100.64.${Math.floor(actorCalls / 250) % 250}.${(actorCalls++ % 250) + 1}`;
+  const r = await call<Actors>('POST', '/api/eval/actors', {
+    body: { ...counts, near },
+    headers: { 'cf-connecting-ip': ip },
+  });
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   return r.body;
 }

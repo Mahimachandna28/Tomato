@@ -164,18 +164,36 @@ reset at 00:00 UTC. Nothing is billed on the Free plan.
 | ----------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `JWT_SECRET`                        | secret           | random, at least 32 characters (`openssl rand -base64 48`)                                                         |
 | `PAYMENT_WEBHOOK_SECRET`            | secret           | `whsec_aiopen_r2_test` (the challenge's webhook secret)                                                            |
-| `EVAL_API_KEY`                      | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key`                                                                        |
+| `EVAL_API_KEY`                      | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key`. **Do not set it where the challenge evaluator runs**: its requests carry no key |
 | `AI_API_KEY`                        | secret, optional | Anthropic or OpenAI key; also set `AI_PROVIDER` / `AI_MODEL`                                                       |
-| `EVAL_MODE`                         | var              | `"true"` enables `/api/eval/actors` and the demo payment button                                                    |
+| `EVAL_MODE`                         | var              | `"true"` enables `/api/eval/actors` (60 calls/min per IP) and the evaluator-only demo payment                     |
+| `EVAL_DAILY_ACTOR_LIMIT`            | var, optional    | evaluator actors that may be created per UTC day (default `10000`; protects the D1 write quota)                    |
 | `OFFER_TTL_SECONDS`                 | var              | `30`                                                                                                               |
 | `RIDER_OFFLINE_AFTER_SECONDS`       | var              | `60`                                                                                                               |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var              | `300`                                                                                                              |
 | `PASSWORD_PBKDF2_ITERATIONS`        | var              | `20000`                                                                                                            |
 | `CORS_ORIGINS`                      | var              | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
-| `RAZORPAY_KEY_ID`                   | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page                                        |
+| `RAZORPAY_KEY_ID`                   | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page. Live keys (`rzp_live_…`) are always refused |
 | `RAZORPAY_KEY_SECRET`               | secret, optional | Razorpay test key secret (server-side order creation and signature verification only)                              |
 | `RAZORPAY_WEBHOOK_SECRET`           | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook`                                        |
-| `RAZORPAY_ALLOW_LIVE`               | var, off         | must be `"true"` before a `rzp_live_` key is accepted; leave unset until live payments are approved                |
+
+### Evaluator isolation
+
+Actors created by `POST /api/eval/actors` are flagged `is_eval = 1` (migration
+`0005_eval_isolation.sql`, which also backfills earlier evaluator actors). They
+live in their own realm:
+
+- dispatch offers an order only to riders of the restaurant's realm, so evaluator
+  riders never see real customers' orders or delivery addresses, and real riders
+  never get evaluator orders;
+- customers can order only from restaurants of their realm (`404 RESTAURANT_NOT_FOUND`
+  otherwise), and `GET /api/restaurants` lists only the caller's realm (admins see both);
+- the simulated payment (`/api/eval/payments/:orderId/succeed`) works only for an
+  evaluator customer's own order, or for an admin;
+- actor creation is rate limited (60 calls per minute per IP, binding `RL_EVAL`) and
+  capped per UTC day (`EVAL_DAILY_ACTOR_LIMIT`, `429 EVAL_DAILY_LIMIT`).
+
+The evaluator's request and response formats are unchanged, and no key is needed.
 
 Plain variables live in `cloudflare/wrangler.jsonc`. Secrets are set with
 `wrangler secret put` and are never committed. `/ready` reports `secrets: fail`

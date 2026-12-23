@@ -16,6 +16,7 @@ import { AskSchema, DelaysQuery } from '../../../src/modules/support/support.sch
 import { authService } from '../auth/service';
 import { coordinator } from '../dispatch/coordinator';
 import { DOCS_CSP, DOCS_HTML, spec } from '../docs/docs';
+import { actorRealm } from '../eval/realm';
 import { createEvalActors, simulatePaymentSucceeded } from '../eval/service';
 import { log } from '../lib/log';
 import { ordersService, readIdempotencyKey } from '../orders/service';
@@ -234,18 +235,23 @@ export function createApp() {
 
   // --------------------------------------------------------------- restaurants
   app.get('/api/restaurants', authenticate, async (c) => {
+    // Admins see every restaurant; everyone else only their own realm (evaluator or real).
+    const realm = await actorRealm(c.env.DB, c.get('auth'));
     const rows = (
       await c.env.DB.prepare(
-        'SELECT id, name, address, lat, lng, prep_minutes, is_open FROM restaurants ORDER BY is_open DESC, name LIMIT 200',
-      ).all<{
-        id: string;
-        name: string;
-        address: string | null;
-        lat: number;
-        lng: number;
-        prep_minutes: number;
-        is_open: number;
-      }>()
+        `SELECT id, name, address, lat, lng, prep_minutes, is_open FROM restaurants
+          WHERE ?1 IS NULL OR is_eval = ?1 ORDER BY is_open DESC, name LIMIT 200`,
+      )
+        .bind(realm)
+        .all<{
+          id: string;
+          name: string;
+          address: string | null;
+          lat: number;
+          lng: number;
+          prep_minutes: number;
+          is_open: number;
+        }>()
     ).results;
     return c.json({ restaurants: rows.map((r) => ({ ...r, is_open: r.is_open === 1 })) });
   });
@@ -329,7 +335,7 @@ export function createApp() {
     await next();
   };
   app.use('/api/eval/*', evalGate);
-  app.post('/api/eval/actors', async (c) => {
+  app.post('/api/eval/actors', rateLimit(POLICIES.evalActors), async (c) => {
     const input = parse(CreateActorsSchema, (await jsonBody(c)) ?? {});
     return c.json(await createEvalActors(c.env.DB, cfg(c), requireSecrets(cfg(c)).jwtSecret, input), 201);
   });

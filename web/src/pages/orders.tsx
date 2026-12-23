@@ -300,21 +300,19 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
         </>
       ) : (
         <Notice kind="info">
-          Card and UPI payments are not configured on this server yet
-          {config.reason === 'LIVE_PAYMENTS_NOT_APPROVED'
-            ? ' (live keys are blocked until production payments are approved)'
-            : ''}
-          .
+          {config.reason === 'LIVE_KEYS_REFUSED'
+            ? 'Card and UPI payments are unavailable: this server accepts Razorpay test keys only.'
+            : 'Card and UPI payments are not configured on this server yet. Please try again later.'}
         </Notice>
       )}
-      {(!config?.enabled || config.mode === 'test') && (
+      {session.get()?.user?.role === 'admin' && (
         <div class="sim-pay">
           <button type="button" class="btn btn-outline btn-block" onClick={simulate} disabled={!!busy}>
             {busy === 'sim' ? 'Processing…' : 'Simulated test payment (evaluation mode)'}
           </button>
           <p class="small muted">
-            Sends a signed test webhook to the backend. No money moves. Available only while the server runs in
-            evaluation mode.
+            Admin only: sends a signed test webhook to the backend. No money moves. Available only while the server runs
+            in evaluation mode.
           </p>
         </div>
       )}

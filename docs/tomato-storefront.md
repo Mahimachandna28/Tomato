@@ -13,7 +13,7 @@ TOMATO is the customer-facing food delivery app on top of the Tomato Live backen
 | Storefront | `/` home (hero, location picker, search, 13 categories, offers, recommended, best-selling dishes, top-rated, popular cuisines, footer) · `/search` (restaurant and dish search, category / price / rating / pure-veg / open-now filters, sort by relevance, popularity, rating, delivery time and price, live suggestions, empty and loading states) | `GET /api/catalog?lat&lng` |
 | Restaurant | `/restaurant/:slug` (cover, logo, rating, delivery time and fee, cost for two, cuisines, offer, open/closed, menu sections, in-menu search, veg-only toggle, veg/non-veg marks, Bestseller tags) · `/restaurant/:slug/item/:item` (dish sheet: large photo, description, rating, ₹ price, customisation groups with required/optional/max rules, quantity) | `GET /api/catalog/restaurants/:slug` |
 | Cart and checkout | `/cart` (quantities, remove, coupons, bill estimate) · `/checkout` (saved or new address with area or GPS, contact and phone validation, notes, **server-verified bill**: item total, delivery fee, coupon, GST 5%, total) | `POST /api/checkout/quote`, `POST /api/checkout/orders` |
-| Payment | order page payment panel: Razorpay Checkout (test mode) or, in evaluation mode, a clearly labelled simulated test payment | `/api/payments/razorpay/*`, `/api/eval/payments/:id/succeed` |
+| Payment | order page payment panel: Razorpay Checkout (test mode). The simulated test payment is shown to admins only, and the API accepts it only for evaluator test orders and admins | `/api/payments/razorpay/*`, `/api/eval/payments/:id/succeed` |
 | Customer | `/orders` (history, active/past filter) · `/orders/:id` (live map, rider, ETA, status timeline, bill, delivery details, cancel while PLACED, reorder, AI support) · `/account` (profile, saved addresses) | `GET /api/orders`, SSE `/api/orders/:id/track`, `/api/orders/:id/details`, `/api/me/*`, `/api/support/ask` |
 | Rider | `/rider` (online/offline, device GPS or simulated GPS, offers with countdown, accept/reject, active deliveries with restaurant and customer details and call link, picked up / delivered, history, map, stats) | `/api/riders/:id`, `/offers`, `/location`, `/availability`, `POST /api/orders/:id/status` |
 | Restaurant partner | `/partner` (open/closed, prep time, live board New → Preparing → Ready → Out for delivery, accept/reject with reason, mark ready, hand over, history, menu management: stock toggle, edit name/description/price/bestseller, add dish, insights) | `/api/partner/*`, `POST /api/orders/:id/status` |
@@ -55,7 +55,7 @@ The flow is server-driven. The browser only ever sees the public key id.
 
 **The challenge webhook `POST /api/payments/webhook` and its `X-Signature` format are unchanged.**
 
-**Live payments are blocked.** A `rzp_live_` key is refused (`LIVE_PAYMENTS_NOT_APPROVED`) unless `RAZORPAY_ALLOW_LIVE=true` is also set. That requires your explicit approval.
+**Test mode only.** Only `rzp_test_…` key ids are accepted. A `rzp_live_` key is always refused (`LIVE_KEYS_REFUSED`), and there is no setting that enables live payments.
 
 ### Turning it on
 

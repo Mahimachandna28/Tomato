@@ -7,10 +7,11 @@ import { isUniqueViolation, uuid } from '../lib/db';
 import { log } from '../lib/log';
 
 /**
- * Razorpay card/UPI payments for the storefront, TEST MODE by default.
+ * Razorpay card/UPI payments for the storefront, TEST MODE ONLY.
  *
  * - Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET (Cloudflare secrets).
- * - Live keys (rzp_live_...) are refused unless RAZORPAY_ALLOW_LIVE=true is set explicitly.
+ * - Only test key ids (rzp_test_...) are accepted. Live keys (rzp_live_...) and anything
+ *   else are always refused; there is no switch that enables live payments.
  * - The key secret never leaves the Worker; the browser only gets the key id.
  * - A verified payment is applied through coordinator.applyPayment, the same path
  *   as the challenge webhook (POST /api/payments/webhook), which stays unchanged.
@@ -23,11 +24,11 @@ export function razorpayConfig(env: Env) {
   const keyId = str(env.RAZORPAY_KEY_ID);
   const keySecret = str(env.RAZORPAY_KEY_SECRET);
   const webhookSecret = str(env.RAZORPAY_WEBHOOK_SECRET);
-  const allowLive = str(env.RAZORPAY_ALLOW_LIVE)?.toLowerCase() === 'true';
-  const mode: 'test' | 'live' = keyId?.startsWith('rzp_live_') ? 'live' : 'test';
-  let reason: string | null = null;
+  const mode = 'test' as const;
+  let reason: 'NOT_CONFIGURED' | 'LIVE_KEYS_REFUSED' | 'INVALID_KEY_ID' | null = null;
   if (!keyId || !keySecret) reason = 'NOT_CONFIGURED';
-  else if (mode === 'live' && !allowLive) reason = 'LIVE_PAYMENTS_NOT_APPROVED';
+  else if (keyId.startsWith('rzp_live_')) reason = 'LIVE_KEYS_REFUSED';
+  else if (!/^rzp_test_[A-Za-z0-9]{6,40}$/.test(keyId)) reason = 'INVALID_KEY_ID';
   return { enabled: reason === null, reason, mode, keyId, keySecret, webhookSecret };
 }
 
@@ -70,7 +71,7 @@ export const webhookSignature = (secret: string, raw: Uint8Array | string) => hm
 interface AttemptRow {
   id: string;
   order_id: string;
-  mode: 'test' | 'live';
+  mode: 'test';
   provider_order_id: string;
   provider_payment_id: string | null;
   amount: number;
@@ -117,9 +118,9 @@ function requireEnabled(env: Env) {
   if (!c.enabled) {
     throw new AppError(
       503,
-      c.reason === 'LIVE_PAYMENTS_NOT_APPROVED' ? 'LIVE_PAYMENTS_NOT_APPROVED' : 'PAYMENTS_NOT_CONFIGURED',
-      c.reason === 'LIVE_PAYMENTS_NOT_APPROVED'
-        ? 'Live Razorpay keys are configured but live payments have not been approved'
+      c.reason === 'LIVE_KEYS_REFUSED' ? 'LIVE_KEYS_REFUSED' : 'PAYMENTS_NOT_CONFIGURED',
+      c.reason === 'LIVE_KEYS_REFUSED'
+        ? 'Live Razorpay keys are refused: this server accepts Razorpay test keys only'
         : 'Card payments are not configured on this server',
     );
   }
