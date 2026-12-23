@@ -25,8 +25,8 @@ or concurrency test touched production data.
 | Realtime tracking and ETA | 15 | PASS (15) | Worker tests; 10 concurrent SSE streams under load, every event in order across reconnects |
 | Payment webhook | 10 | PASS (10) | 6 malicious webhooks refused on production; 34 duplicate events handled idempotently under load |
 | AI support | 10 | PASS (10) | Samples below; grounding and fallback tests |
-| Engineering | 10 | PASS (9) | 60 Worker + 188 Node tests, typecheck, lint, migrations, no leaked secrets; −1: see "Open items" |
-| **Total** | **100** | **99** | |
+| Engineering | 10 | PASS (10) | 60 Worker + 188 Node tests, typecheck, lint, migrations, no leaked secrets; fixed build live on production and re-verified |
+| **Total** | **100** | **100** | |
 | Bonus | +30 | VERIFIED: rate limiting, batching, surge | Worker tests (and rate-limit bindings deployed on staging) |
 
 Bonus points are claimed only for features demonstrated on the Cloudflare
@@ -167,7 +167,7 @@ payment" are in `test/payments.test.ts` and were exercised 300×/34× in the loa
 ## 7. AI support
 
 Production uses `AI_PROVIDER=none`, so answers come from the deterministic,
-tool-grounded fallback. Samples (local Worker, same build and config):
+tool-grounded fallback. Samples (captured live on production on 2026-12-23 after the deploy; identical on the local Worker):
 
 ```
 POST /api/support/ask {"question":"Where is my order?","order_id":"ae787c1a-…"}
@@ -222,8 +222,22 @@ Production: `/`, `/customer`, `/restaurant`, `/rider`, `/admin` and assets all 2
 from `https://evil.example` refused. Earlier live browser run (four roles):
 79 API requests, all 2xx, no console errors (see `deployment-cloudflare.md`).
 
+## Production after the deploy (2026-12-23, 00:10 UTC)
+
+Fixed build deployed to production (version `81068444-1f0d-4dca-b51b-ea04f43a39a6`,
+rate-limit bindings active) after confirming the account's D1 rows written had
+reset to 0.
+
+| Check | Result |
+|---|---|
+| `/ready` | ok; D1 round trip 12–13 ms from the Worker, 23–37 ms from the coordinator |
+| Live smoke (`cloudflare/scripts/smoke-live.mjs`) | **71/71 PASS**, incl. pay-before-accept 409, 5 concurrent accepts → one assignment, accept after 30 s → 410 (31.2 s), re-dispatch to the next rider, support grounding and 403 for another customer |
+| Read-only audit (`cloudflare/scripts/audit-readonly.mjs`) | **50/50 PASS**; nearest-rider query p50 56 ms, p95 62 ms |
+| Support samples (section 7) | captured live; match the order's state (READY, rider assigned) |
+| Four-role browser flow (Playwright on the live site) | 83 API requests, all 2xx and same origin, no browser errors; customer EventSource: snapshot, payment, status ×3, eta ×4, dispatch, rider_assigned, location, delivered, end |
+
 ## Open items
 
-- **Production runs the previous build until the D1 write budget resets.** The full staging load test used ~42k rows written; with earlier runs the account reached ~99k of the free plan's 100k rows written per day (shared by production and staging). To avoid an unverifiable deploy, the fixed build goes to production after 00:00 UTC, followed by the live smoke test, live support samples and the browser flow. (−1 engineering until then.)
+- **D1 write budget during the audit.** The staging load runs brought the account to ~99k of the free plan's 100k rows written per day (shared by production and staging) on 2026-12-22, so the production deploy was held until the 00:00 UTC reset to keep it verifiable. Done, see "Production after the deploy" below.
 - **Free-plan limits under evaluator load.** One 300-order evaluator run costs roughly 40k D1 rows written; the free plan allows 100k/day. Repeated full runs on one day need the Workers Paid plan (USD 5/month). CPU p99 8.3 ms is under the nominal 10 ms limit; the max was 34 ms (the free plan has tolerated these bursts with 0 errors).
 - **Assigned rider goes offline before pickup:** the order stays assigned to that rider (same as the Node backend); it is not re-dispatched automatically. Pending offers to offline riders are cancelled and re-dispatched.
