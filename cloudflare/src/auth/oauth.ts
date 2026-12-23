@@ -5,11 +5,13 @@
 // Account rules:
 // - A known (provider, subject) signs in to the user it is linked to.
 // - A new social account becomes a **customer** (never restaurant, rider or admin).
+// - An account is only created or linked when the provider vouches that the
+//   email is verified (Google `email_verified`; Microsoft personal accounts, or
+//   `xms_edov` for work/school accounts). Otherwise: OAUTH_EMAIL_UNVERIFIED.
 // - If the email already belongs to a TOMATO account, the social account is
-//   linked only when the provider says the email is verified (Google
-//   `email_verified`) and the existing account is a customer. Otherwise sign-in
-//   is refused (OAUTH_EMAIL_IN_USE), so a social login can never take over a
-//   restaurant, rider or admin account, or an account whose email it does not prove.
+//   linked only when that account is a customer. Otherwise sign-in is refused
+//   (OAUTH_EMAIL_IN_USE), so a social login can never take over a restaurant,
+//   rider or admin account, or gain those roles.
 import type { Config, Env } from '../env';
 import { AppError } from '../http/errors';
 import { dbNow, isUniqueViolation, uuid } from '../lib/db';
@@ -27,11 +29,13 @@ interface ProviderConfig {
   clientSecret: string;
   authorizeUrl: string;
   tokenUrl: string;
+  /** Provider signing keys (JWKS) for the ID token signature. */
+  jwksUrl: string;
   /** Checks the ID token issuer (and tenant for Microsoft). */
   issuerOk(iss: unknown, claims: Record<string, unknown>): boolean;
-  /** Email the provider vouches for (verified), or null if it does not say so. */
+  /** The account's email, only if the provider vouches that it is verified; otherwise null. */
   verifiedEmail(claims: Record<string, unknown>): string | null;
-  /** Email to put on a new account. */
+  /** The account's email as given (verified or not), for error reporting only. */
   email(claims: Record<string, unknown>): string | null;
 }
 
@@ -41,6 +45,9 @@ const asEmail = (v: unknown): string | null => {
   const s = str(v)?.toLowerCase();
   return s && s.length <= 254 && EMAIL.test(s) ? s : null;
 };
+
+/** Tenant id of personal Microsoft accounts (Outlook.com, Hotmail, Live). */
+export const MSA_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
 
 export function providerConfig(env: Env, id: ProviderId): ProviderConfig | null {
   if (id === 'google') {
@@ -54,6 +61,7 @@ export function providerConfig(env: Env, id: ProviderId): ProviderConfig | null 
       clientSecret,
       authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
       tokenUrl: 'https://oauth2.googleapis.com/token',
+      jwksUrl: 'https://www.googleapis.com/oauth2/v3/certs',
       issuerOk: (iss) => iss === 'https://accounts.google.com' || iss === 'accounts.google.com',
       verifiedEmail: (c) => (c.email_verified === true || c.email_verified === 'true' ? asEmail(c.email) : null),
       email: (c) => asEmail(c.email),
@@ -72,14 +80,21 @@ export function providerConfig(env: Env, id: ProviderId): ProviderConfig | null 
     clientSecret,
     authorizeUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize`,
     tokenUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
+    jwksUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/discovery/v2.0/keys`,
     issuerOk: (iss, c) => {
       const m =
         typeof iss === 'string' ? /^https:\/\/login\.microsoftonline\.com\/([0-9a-f-]{36})\/v2\.0$/.exec(iss) : null;
       if (!m || c.tid !== m[1]) return false;
       return multi || m[1] === tenant;
     },
-    // Microsoft ID tokens carry no email-verified claim: never used to link accounts.
-    verifiedEmail: () => null,
+    // Personal Microsoft accounts (consumer tenant): the sign-in email is verified by
+    // Microsoft. Work/school accounts: only when the token carries xms_edov=true
+    // (optional claim: the email's domain is verified by the directory's owner).
+    verifiedEmail: (c) => {
+      const email = asEmail(c.email) ?? (c.tid === MSA_TENANT ? asEmail(c.preferred_username) : null);
+      const verified = c.tid === MSA_TENANT || c.xms_edov === true || c.xms_edov === 'true' || c.xms_edov === '1';
+      return verified ? email : null;
+    },
     email: (c) => asEmail(c.email) ?? asEmail(c.preferred_username),
   };
 }
@@ -159,6 +174,24 @@ export async function readState(secret: string, cookie: string | undefined): Pro
   }
 }
 
+/**
+ * Marks a state as used (single use: a replayed callback is refused even with
+ * the cookie). Rows expire with the state and are pruned here.
+ */
+export async function consumeState(db: D1Database, s: OAuthState): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await db.batch([
+      db.prepare('DELETE FROM oauth_used_states WHERE expires_at < ?').bind(now),
+      db.prepare('INSERT INTO oauth_used_states (state, expires_at) VALUES (?, ?)').bind(s.state, s.exp),
+    ]);
+    return true;
+  } catch (err) {
+    if (isUniqueViolation(err)) return false;
+    throw err;
+  }
+}
+
 export function authorizeUrl(p: ProviderConfig, redirectUri: string, s: OAuthState, challenge: string): string {
   const u = new URL(p.authorizeUrl);
   u.search = new URLSearchParams({
@@ -183,12 +216,61 @@ export class OAuthError extends Error {
   }
 }
 
+// ------------------------------------------------------------------ ID token signature
+
+interface Jwk {
+  kid?: string;
+  kty?: string;
+  n?: string;
+  e?: string;
+}
+const JWKS_TTL_MS = 60 * 60 * 1000;
+const jwksCache = new Map<string, { keys: Jwk[]; at: number }>();
+
+async function fetchJwks(url: string, force: boolean): Promise<Jwk[]> {
+  const hit = jwksCache.get(url);
+  if (hit && !force && Date.now() - hit.at < JWKS_TTL_MS) return hit.keys;
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  const body = (await res.json().catch(() => null)) as { keys?: unknown } | null;
+  if (!res.ok || !Array.isArray(body?.keys)) throw new OAuthError('OAUTH_INVALID_TOKEN');
+  const keys = body.keys as Jwk[];
+  jwksCache.set(url, { keys, at: Date.now() });
+  return keys;
+}
+
+/** Verifies an RS256 ID token signature against the provider's published keys (refetched once on an unknown kid). */
+export async function verifySignature(jwksUrl: string, token: string): Promise<void> {
+  const [h, p, sig] = token.split('.');
+  let header: { alg?: unknown; kid?: unknown };
+  try {
+    header = JSON.parse(new TextDecoder().decode(b64urlDecode(h!))) as typeof header;
+  } catch {
+    throw new OAuthError('OAUTH_INVALID_TOKEN');
+  }
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !sig) throw new OAuthError('OAUTH_INVALID_TOKEN');
+  let jwk = (await fetchJwks(jwksUrl, false)).find((k) => k.kid === header.kid);
+  if (!jwk) jwk = (await fetchJwks(jwksUrl, true)).find((k) => k.kid === header.kid);
+  if (!jwk || jwk.kty !== 'RSA' || !jwk.n || !jwk.e) throw new OAuthError('OAUTH_INVALID_TOKEN');
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify'],
+  );
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlDecode(sig), enc.encode(`${h}.${p}`));
+  if (!ok) throw new OAuthError('OAUTH_INVALID_TOKEN');
+}
+
+/** Test hook: forget cached provider keys. */
+export const clearJwksCache = () => jwksCache.clear();
+
 /**
  * Exchanges the code at the provider's token endpoint (server to server, with
- * the client secret and PKCE verifier) and checks the ID token. The ID token
- * comes straight from the token endpoint over TLS, so per OpenID Connect Core
- * §3.1.3.7 its signature check may be skipped; audience, issuer, expiry and
- * nonce are always checked.
+ * the client secret, PKCE verifier and the same redirect URI) and verifies the
+ * ID token: RS256 signature against the provider's keys, audience, issuer
+ * (and Microsoft tenant), expiry, issued-at and nonce. Nothing the browser
+ * sends about the user is trusted; identity comes only from this token.
  */
 export async function exchangeCode(p: ProviderConfig, code: string, redirectUri: string, s: OAuthState) {
   const res = await fetch(p.tokenUrl, {
@@ -207,6 +289,7 @@ export async function exchangeCode(p: ProviderConfig, code: string, redirectUri:
   if (!res.ok || !body || typeof body.id_token !== 'string') throw new OAuthError('OAUTH_EXCHANGE_FAILED');
   const parts = body.id_token.split('.');
   if (parts.length !== 3) throw new OAuthError('OAUTH_INVALID_TOKEN');
+  await verifySignature(p.jwksUrl, body.id_token);
   let claims: Record<string, unknown>;
   try {
     claims = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1]!))) as Record<string, unknown>;
@@ -221,6 +304,7 @@ export async function exchangeCode(p: ProviderConfig, code: string, redirectUri:
     !p.issuerOk(claims.iss, claims) ||
     typeof claims.exp !== 'number' ||
     claims.exp < now - 60 ||
+    (typeof claims.iat === 'number' && claims.iat > now + 300) ||
     typeof claims.nonce !== 'string' ||
     !sameString(claims.nonce, s.nonce) ||
     !str(claims.sub)
@@ -245,8 +329,9 @@ export async function signInWithIdentity(
     .first<UserRow>();
   if (linked) return { ...(await issue(conf, secret, linked)), created: false, linked: false };
 
-  const email = p.email(claims);
-  if (!email) throw new OAuthError('OAUTH_EMAIL_MISSING');
+  // Accounts are only created or linked for an email the provider vouches for.
+  const email = p.verifiedEmail(claims);
+  if (!email) throw new OAuthError(p.email(claims) ? 'OAUTH_EMAIL_UNVERIFIED' : 'OAUTH_EMAIL_MISSING');
   const now = await dbNow(db);
   const identity = (userId: string) =>
     db
@@ -257,8 +342,8 @@ export async function signInWithIdentity(
 
   const existing = await db.prepare(`${USER_SQL} WHERE u.email = ?`).bind(email).first<UserRow>();
   if (existing) {
-    // Link only a provider-verified email to an existing *customer* account.
-    if (existing.role !== 'customer' || p.verifiedEmail(claims) !== email) throw new OAuthError('OAUTH_EMAIL_IN_USE');
+    // Link only to an existing *customer* account (the email is provider-verified above).
+    if (existing.role !== 'customer') throw new OAuthError('OAUTH_EMAIL_IN_USE');
     try {
       await identity(existing.id).run();
     } catch (err) {

@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
   authorizeUrl,
+  consumeState,
   exchangeCode,
   newState,
   OAuthError,
@@ -74,6 +75,7 @@ export function registerOAuth(app: Hono<AppEnv>) {
       return toLogin(c, 'OAUTH_STATE_MISMATCH');
     }
     try {
+      if (!(await consumeState(c.env.DB, saved))) return toLogin(c, 'OAUTH_STATE_REUSED');
       const claims = await exchangeCode(p, code, callbackUrl(c, id), saved);
       const session = await signInWithIdentity(c.env.DB, conf, jwtSecret, p, claims);
       log('info', 'social sign-in', { provider: id, created: session.created, linked: session.linked });

@@ -12,6 +12,11 @@ export const OAUTH_ERRORS: Record<string, string> = {
   OAUTH_CANCELLED: 'Sign-in was cancelled.',
   OAUTH_EMAIL_IN_USE:
     'An account with this email already exists. Log in with your email and password (social sign-in links only to a customer account with a verified email).',
+  OAUTH_EMAIL_UNVERIFIED:
+    'Your email address is not verified with that provider. Verify it there, or sign up with your email and password.',
+  OAUTH_STATE_REUSED: 'That sign-in link was already used. Please start again.',
+  OAUTH_INVALID_TOKEN: 'We could not verify your sign-in with the provider. Please try again.',
+  OAUTH_EXCHANGE_FAILED: 'The provider did not confirm your sign-in. Please try again.',
   OAUTH_EMAIL_MISSING: 'Your account did not share an email address, so we could not sign you in.',
   OAUTH_NOT_CONFIGURED: 'That sign-in option is not available right now.',
   OAUTH_STATE_MISMATCH: 'Your sign-in session expired. Please try again.',
@@ -50,31 +55,99 @@ const LOGOS: Record<Provider['id'], preact.JSX.Element> = {
   ),
 };
 
-/**
- * "Continue with Google / Microsoft". Plain links (full-page navigation): the
- * Worker redirects to the provider and back. Only configured providers show;
- * with none configured nothing renders. New social accounts are customers.
- */
-export function SocialSignIn({ next }: { next: string | null }) {
-  const [providers, setProviders] = useState<Provider[]>([]);
+const MAIL_ICON = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="m3 7 9 6 9-6" />
+  </svg>
+);
+
+/** Loads which providers are configured (null while loading). */
+export function useProviders(): Provider[] | null {
+  const [providers, setProviders] = useState<Provider[] | null>(null);
   useEffect(() => {
     api<{ providers: Provider[] }>('GET', '/api/auth/oauth/providers', undefined, { auth: false })
-      .then((r) => setProviders(r.providers.filter((p) => p.enabled)))
-      .catch(() => setProviders([]));
+      .then((r) => setProviders(r.providers))
+      .catch(() =>
+        setProviders([
+          { id: 'google', name: 'Google', enabled: false },
+          { id: 'microsoft', name: 'Microsoft', enabled: false },
+        ]),
+      );
   }, []);
-  if (!providers.length) return null;
+  return providers;
+}
+
+/**
+ * "Continue with Google / Microsoft / Email". Provider buttons are full-page
+ * links: the Worker redirects to the provider and back, and the browser never
+ * handles a client secret. A provider that is not configured is shown disabled.
+ * New social accounts are customers.
+ */
+export function AuthMethods({
+  next,
+  providers,
+  emailOpen,
+  onEmail,
+}: {
+  next: string | null;
+  providers: Provider[] | null;
+  emailOpen: boolean;
+  onEmail: () => void;
+}) {
+  const [going, setGoing] = useState<Provider['id'] | null>(null);
+  // Coming back with the browser's Back button restores this page from cache: reset the spinner.
+  useEffect(() => {
+    const reset = () => setGoing(null);
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
   const q = next ? `?next=${encodeURIComponent(next)}` : '';
+  const list = providers ?? [
+    { id: 'google', name: 'Google', enabled: false },
+    { id: 'microsoft', name: 'Microsoft', enabled: false },
+  ];
+  const off = list.filter((p) => !p.enabled);
   return (
-    <div class="social-signin">
-      {providers.map((p) => (
-        <a key={p.id} class="btn btn-outline btn-block social-btn" href={`/api/auth/oauth/${p.id}/start${q}`}>
-          {LOGOS[p.id]}
-          <span>Continue with {p.name}</span>
-        </a>
-      ))}
-      <div class="social-or" role="separator">
-        <span>or</span>
-      </div>
+    <div class="auth-methods" aria-busy={providers === null || going !== null}>
+      {list.map((p) =>
+        p.enabled ? (
+          <a
+            key={p.id}
+            class={`btn btn-block social-btn${going === p.id ? ' is-loading' : ''}`}
+            href={`/api/auth/oauth/${p.id}/start${q}`}
+            aria-disabled={going !== null}
+            onClick={(e) => {
+              if (going) e.preventDefault();
+              else setGoing(p.id);
+            }}
+          >
+            {going === p.id ? <span class="btn-spinner" aria-hidden="true" /> : LOGOS[p.id]}
+            <span>{going === p.id ? `Redirecting to ${p.name}…` : `Continue with ${p.name}`}</span>
+          </a>
+        ) : (
+          <button key={p.id} type="button" class="btn btn-block social-btn" disabled>
+            {LOGOS[p.id]}
+            <span>Continue with {p.name}</span>
+          </button>
+        ),
+      )}
+      <button
+        type="button"
+        class={`btn btn-block social-btn email-btn${emailOpen ? ' is-active' : ''}`}
+        aria-expanded={emailOpen}
+        aria-controls="email-auth"
+        disabled={going !== null}
+        onClick={onEmail}
+      >
+        {MAIL_ICON}
+        <span>Continue with Email</span>
+      </button>
+      {providers && off.length > 0 && (
+        <p class="small muted center social-note">
+          {off.map((p) => p.name).join(' and ')} sign-in {off.length > 1 ? 'are' : 'is'} not available yet.
+        </p>
+      )}
     </div>
   );
 }
