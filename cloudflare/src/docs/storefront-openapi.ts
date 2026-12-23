@@ -3,6 +3,12 @@
 // Merged into /openapi.json by docs.ts; the shared Node spec is unchanged.
 
 const bearer = [{ bearerAuth: [] }];
+const oauthProvider = {
+  name: 'provider',
+  in: 'path',
+  required: true,
+  schema: { type: 'string', enum: ['google', 'microsoft'] },
+};
 const json = (description: string) => ({
   description,
   content: { 'application/json': { schema: { type: 'object' } } },
@@ -122,6 +128,35 @@ export const storefrontPaths = {
       security: bearer,
       parameters: [pathId('id')],
       responses: { '200': json('Order details'), ...errors },
+    },
+  },
+  '/api/auth/oauth/providers': {
+    get: {
+      tags: ['Auth'],
+      summary: 'Social sign-in providers and whether each is configured',
+      responses: { '200': json('{ providers: [{ id: "google" | "microsoft", name, enabled }] }') },
+    },
+  },
+  '/api/auth/oauth/{provider}/start': {
+    get: {
+      tags: ['Auth'],
+      summary:
+        'Browser navigation: redirects (302) to Google or Microsoft sign-in (OpenID Connect, PKCE, state and nonce in a signed HttpOnly cookie). Optional `next` is a same-site path to return to.',
+      parameters: [oauthProvider, { name: 'next', in: 'query', schema: { type: 'string' } }],
+      responses: { '302': { description: 'Redirect to the provider, or to /login?oauth_error=CODE' } },
+    },
+  },
+  '/api/auth/oauth/{provider}/callback': {
+    get: {
+      tags: ['Auth'],
+      summary:
+        'Provider redirect target. New social accounts become customers; an existing customer is linked only for a provider-verified email; restaurant, rider and admin accounts are never signed in this way. Redirects to /auth/callback#token=…&next=… or /login?oauth_error=CODE.',
+      parameters: [
+        oauthProvider,
+        { name: 'code', in: 'query', schema: { type: 'string' } },
+        { name: 'state', in: 'query', schema: { type: 'string' } },
+      ],
+      responses: { '302': { description: 'Redirect back to the web app' } },
     },
   },
   '/api/payments/razorpay/config': {

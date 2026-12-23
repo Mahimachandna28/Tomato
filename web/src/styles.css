@@ -2934,3 +2934,35 @@ input:disabled {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------ social sign-in */
+.social-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.social-btn {
+  gap: 10px;
+  color: var(--ink);
+  border-color: var(--line);
+  background: #fff;
+  text-decoration: none !important;
+}
+.social-btn svg {
+  flex: none;
+}
+.social-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-3);
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+.social-or::before,
+.social-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}

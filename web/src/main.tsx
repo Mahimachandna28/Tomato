@@ -10,7 +10,7 @@ import { useStore } from './lib/store';
 import type { Role } from './lib/types';
 import { AccountPage } from './pages/account';
 import { AdminPage } from './pages/admin';
-import { LoginPage, SignupPage } from './pages/auth';
+import { AuthCallbackPage, LoginPage, SignupPage } from './pages/auth';
 import { CartPage, CheckoutPage } from './pages/cart';
 import { HomePage } from './pages/home';
 import { OrderDetailPage, OrdersPage } from './pages/orders';
@@ -66,6 +66,7 @@ function Routes() {
     );
   if (path === '/login') return <LoginPage />;
   if (path === '/signup') return <SignupPage />;
+  if (path === '/auth/callback') return <AuthCallbackPage />;
   if (path === '/orders')
     return (
       <Guard roles={['customer']}>
@@ -121,7 +122,7 @@ function App() {
   const { path } = useRoute();
   const s = useStore(session);
   const dashboard = ['/rider', '/partner', '/admin'].includes(path);
-  const authPage = path === '/login' || path === '/signup';
+  const authPage = path === '/login' || path === '/signup' || path === '/auth/callback';
   useEffect(() => void loadCatalog(), []);
   // Staff landing on the storefront home go to their dashboard.
   useEffect(() => {

@@ -6,7 +6,7 @@ import { dbNow, isUniqueViolation, uuid } from '../lib/db';
 import { signAccessToken } from './jwt';
 import { burnPasswordCheck, hashPassword, verifyPassword } from './password';
 
-interface UserRow {
+export interface UserRow {
   id: string;
   email: string;
   name: string;
@@ -15,7 +15,7 @@ interface UserRow {
   actor_id: string | null;
 }
 
-const USER_SQL = `
+export const USER_SQL = `
   SELECT u.id, u.email, u.name, u.role, u.password_hash,
          COALESCE(c.id, r.id, rd.id) AS actor_id
     FROM users u
@@ -31,7 +31,7 @@ export const presentUser = (u: UserRow) => ({
   actor_id: u.actor_id ?? null,
 });
 
-async function issue(conf: Config, secret: string, u: UserRow) {
+export async function issue(conf: Config, secret: string, u: UserRow) {
   const ctx: AuthContext = { userId: u.id, role: u.role, actorId: u.actor_id ?? undefined };
   const { token, expiresIn } = await signAccessToken(ctx, {
     secret,

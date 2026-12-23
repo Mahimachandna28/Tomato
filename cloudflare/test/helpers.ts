@@ -24,7 +24,8 @@ export async function call<T = any>(
     body = JSON.stringify(opts.body);
   }
   const res = await (exports as unknown as { default: Fetcher }).default.fetch(
-    new Request(`https://tomato.test${path}`, { method, headers, body }),
+    // redirects are returned, not followed, so tests can check the Location header
+    new Request(`https://tomato.test${path}`, { method, headers, body, redirect: 'manual' }),
   );
   const text = await res.text();
   let parsed: unknown = text;

@@ -37,18 +37,18 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
                     └─  Cron  * * * * *              offline riders, stuck orders, cleanup
 ```
 
-| Node backend | Cloudflare | Why |
-| --- | --- | --- |
-| Express | Hono on Workers | Express needs a long-running Node server |
-| PostgreSQL + Prisma | D1 (SQLite) with plain SQL | Prisma's engine and TCP Postgres don't fit the free plan; D1 is free |
-| `SELECT … FOR UPDATE` row locks | keyed locks (per order, per rider) inside one DispatchCoordinator DO + compare-and-set D1 batches + constraints | D1 has no row locks; one DO instance is the serialization point |
-| Redis GEO | bounding box on D1, ordered nearest-first in SQL before the candidate limit, exact haversine check | no Redis on Workers |
-| BullMQ worker + transactional outbox | Queue `tomato-dispatch` + cron recovery | no always-on worker process |
-| BullMQ delayed job for 30 s expiry | DO alarm at the earliest offer deadline | exact timing without polling |
-| Redis rider heartbeat (60 s TTL) | `last_seen_at` checked at query time + cron sweep | same 60 s rule |
-| Redis pub/sub for SSE | bounded SSE streams polling D1, `Last-Event-ID` replay | fits the Workers CPU and duration model |
-| bcrypt | PBKDF2-SHA256 (WebCrypto) | bcrypt costs more than the free plan's 10 ms CPU per request |
-| jsonwebtoken / Node crypto HMAC | WebCrypto HS256 / HMAC-SHA256 | same claims, same signatures |
+| Node backend                         | Cloudflare                                                                                                      | Why                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Express                              | Hono on Workers                                                                                                 | Express needs a long-running Node server                             |
+| PostgreSQL + Prisma                  | D1 (SQLite) with plain SQL                                                                                      | Prisma's engine and TCP Postgres don't fit the free plan; D1 is free |
+| `SELECT … FOR UPDATE` row locks      | keyed locks (per order, per rider) inside one DispatchCoordinator DO + compare-and-set D1 batches + constraints | D1 has no row locks; one DO instance is the serialization point      |
+| Redis GEO                            | bounding box on D1, ordered nearest-first in SQL before the candidate limit, exact haversine check              | no Redis on Workers                                                  |
+| BullMQ worker + transactional outbox | Queue `tomato-dispatch` + cron recovery                                                                         | no always-on worker process                                          |
+| BullMQ delayed job for 30 s expiry   | DO alarm at the earliest offer deadline                                                                         | exact timing without polling                                         |
+| Redis rider heartbeat (60 s TTL)     | `last_seen_at` checked at query time + cron sweep                                                               | same 60 s rule                                                       |
+| Redis pub/sub for SSE                | bounded SSE streams polling D1, `Last-Event-ID` replay                                                          | fits the Workers CPU and duration model                              |
+| bcrypt                               | PBKDF2-SHA256 (WebCrypto)                                                                                       | bcrypt costs more than the free plan's 10 ms CPU per request         |
+| jsonwebtoken / Node crypto HMAC      | WebCrypto HS256 / HMAC-SHA256                                                                                   | same claims, same signatures                                         |
 
 ### Race prevention
 
@@ -102,15 +102,15 @@ after assignment, duplicate jobs, expiry and offline riders.
 Target cost is **₹0**. Every service used is on the Workers Free plan. Limits as
 published by Cloudflare (check the links, they change):
 
-| Service | Free limit | Tomato Live usage |
-| --- | --- | --- |
-| Workers requests | 100,000 / day | every API call and asset request |
-| Workers CPU | 10 ms / request | measured in production: most requests 1–3 ms; login and eval-actor creation 10–21 ms (see below) |
-| Durable Objects (SQLite backend) | 100,000 requests / day, 13,000 GB-s / day | one call per state change and alarm |
-| D1 | 5 M rows read / day, 100 k rows written / day, 5 GB | all state |
-| Queues | 10,000 operations / day | ~3 operations per dispatch job |
-| Cron Triggers | included; 1-minute minimum interval | one, every minute (≈1,440 runs / day) |
-| Worker size | 3 MB compressed | 829 KiB compressed (web app and Swagger UI included); startup 17 ms |
+| Service                          | Free limit                                          | Tomato Live usage                                                                                |
+| -------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Workers requests                 | 100,000 / day                                       | every API call and asset request                                                                 |
+| Workers CPU                      | 10 ms / request                                     | measured in production: most requests 1–3 ms; login and eval-actor creation 10–21 ms (see below) |
+| Durable Objects (SQLite backend) | 100,000 requests / day, 13,000 GB-s / day           | one call per state change and alarm                                                              |
+| D1                               | 5 M rows read / day, 100 k rows written / day, 5 GB | all state                                                                                        |
+| Queues                           | 10,000 operations / day                             | ~3 operations per dispatch job                                                                   |
+| Cron Triggers                    | included; 1-minute minimum interval                 | one, every minute (≈1,440 runs / day)                                                            |
+| Worker size                      | 3 MB compressed                                     | 829 KiB compressed (web app and Swagger UI included); startup 17 ms                              |
 
 Sources: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/),
 [Workers limits](https://developers.cloudflare.com/workers/platform/limits/),
@@ -120,13 +120,13 @@ Sources: [Workers pricing](https://developers.cloudflare.com/workers/platform/pr
 
 **Measured CPU time (production, Cloudflare analytics, 2026-12-22):**
 
-| Traffic | CPU per request |
-| --- | --- |
+| Traffic                                                                     | CPU per request                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | all traffic, ~1,000 requests including the full smoke test and browser runs | p50 2.1 ms, p90 7.7 ms, p99 16.4 ms, max 33 ms, **0 errors** |
-| `GET /health` ×20 | p50 3.2 ms |
-| `POST /api/auth/login` ×20 (PBKDF2, 20,000 iterations) | p50 10.9 ms, max 17.6 ms |
-| `POST /api/eval/actors` (5+5+5) ×20 | p50 9.8 ms, max 21.1 ms |
-| `POST /api/eval/actors` with 100 riders, 20 restaurants, 100 customers | succeeded (201) in 0.73 s |
+| `GET /health` ×20                                                           | p50 3.2 ms                                                   |
+| `POST /api/auth/login` ×20 (PBKDF2, 20,000 iterations)                      | p50 10.9 ms, max 17.6 ms                                     |
+| `POST /api/eval/actors` (5+5+5) ×20                                         | p50 9.8 ms, max 21.1 ms                                      |
+| `POST /api/eval/actors` with 100 riders, 20 restaurants, 100 customers      | succeeded (201) in 0.73 s                                    |
 
 Logins, actor creation and some dispatch operations go over the nominal 10 ms. No
 request failed, but Cloudflare may enforce the limit more strictly (error 1102) under
@@ -160,22 +160,22 @@ reset at 00:00 UTC. Nothing is billed on the Free plan.
 
 ## Required configuration
 
-| Name | Kind | Value |
-| --- | --- | --- |
-| `JWT_SECRET` | secret | random, at least 32 characters (`openssl rand -base64 48`) |
-| `PAYMENT_WEBHOOK_SECRET` | secret | `whsec_aiopen_r2_test` (the challenge's webhook secret) |
-| `EVAL_API_KEY` | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key` |
-| `AI_API_KEY` | secret, optional | Anthropic or OpenAI key; also set `AI_PROVIDER` / `AI_MODEL` |
-| `EVAL_MODE` | var | `"true"` enables `/api/eval/actors` and the demo payment button |
-| `OFFER_TTL_SECONDS` | var | `30` |
-| `RIDER_OFFLINE_AFTER_SECONDS` | var | `60` |
-| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var | `300` |
-| `PASSWORD_PBKDF2_ITERATIONS` | var | `20000` |
-| `CORS_ORIGINS` | var | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
-| `RAZORPAY_KEY_ID` | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page |
-| `RAZORPAY_KEY_SECRET` | secret, optional | Razorpay test key secret (server-side order creation and signature verification only) |
-| `RAZORPAY_WEBHOOK_SECRET` | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook` |
-| `RAZORPAY_ALLOW_LIVE` | var, off | must be `"true"` before a `rzp_live_` key is accepted; leave unset until live payments are approved |
+| Name                                | Kind             | Value                                                                                                              |
+| ----------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `JWT_SECRET`                        | secret           | random, at least 32 characters (`openssl rand -base64 48`)                                                         |
+| `PAYMENT_WEBHOOK_SECRET`            | secret           | `whsec_aiopen_r2_test` (the challenge's webhook secret)                                                            |
+| `EVAL_API_KEY`                      | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key`                                                                        |
+| `AI_API_KEY`                        | secret, optional | Anthropic or OpenAI key; also set `AI_PROVIDER` / `AI_MODEL`                                                       |
+| `EVAL_MODE`                         | var              | `"true"` enables `/api/eval/actors` and the demo payment button                                                    |
+| `OFFER_TTL_SECONDS`                 | var              | `30`                                                                                                               |
+| `RIDER_OFFLINE_AFTER_SECONDS`       | var              | `60`                                                                                                               |
+| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var              | `300`                                                                                                              |
+| `PASSWORD_PBKDF2_ITERATIONS`        | var              | `20000`                                                                                                            |
+| `CORS_ORIGINS`                      | var              | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
+| `RAZORPAY_KEY_ID`                   | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page                                        |
+| `RAZORPAY_KEY_SECRET`               | secret, optional | Razorpay test key secret (server-side order creation and signature verification only)                              |
+| `RAZORPAY_WEBHOOK_SECRET`           | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook`                                        |
+| `RAZORPAY_ALLOW_LIVE`               | var, off         | must be `"true"` before a `rzp_live_` key is accepted; leave unset until live payments are approved                |
 
 Plain variables live in `cloudflare/wrangler.jsonc`. Secrets are set with
 `wrangler secret put` and are never committed. `/ready` reports `secrets: fail`
@@ -185,6 +185,46 @@ when they are missing.
 
 Migration `0002_storefront.sql` adds the storefront tables. After `wrangler d1 migrations apply DB --remote`, seed the demo catalogue once as admin:
 `POST /api/admin/catalog/seed`. It is idempotent and keeps menu edits. See [tomato-storefront.md](tomato-storefront.md).
+
+## Social sign-in (Google, Microsoft)
+
+Optional. A provider's button appears on the login and signup pages only when both
+of its values are set; with neither set the feature stays off and nothing else changes.
+
+**What it does.** OpenID Connect authorization-code flow with PKCE, a state value and
+a nonce, kept in a short-lived signed HttpOnly cookie (`src/auth/oauth.ts`,
+`src/http/oauth-routes.ts`). The Worker exchanges the code server to server with the
+client secret and checks the ID token's audience, issuer (and Microsoft tenant),
+expiry and nonce. Accounts are linked in `user_identities` (migration 0003).
+
+- A new social account is created as a **customer**, with no password.
+- An existing account is linked only if it is a customer **and** the provider vouches
+  for the email (Google `email_verified`). Microsoft sends no such claim, so it never
+  links to an existing email. Restaurant, rider and admin accounts are never signed in
+  this way (`OAUTH_EMAIL_IN_USE`).
+- The session token returns in the URL fragment of `/auth/callback`, which the app
+  reads once and removes from the address bar.
+
+**Setup** (once per environment; the redirect URI must match exactly):
+
+| Provider  | Where                                                                                                                                                                                                       | Redirect URI                                       |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Google    | Google Cloud console → APIs & Services → Credentials → OAuth client ID (Web application)                                                                                                                    | `https://<host>/api/auth/oauth/google/callback`    |
+| Microsoft | Microsoft Entra admin center → App registrations → New registration (Web platform; "Accounts in any organizational directory and personal Microsoft accounts") → Certificates & secrets → New client secret | `https://<host>/api/auth/oauth/microsoft/callback` |
+
+Production host: `tomato-live.mahimachandna28.workers.dev`; staging:
+`tomato-live-staging.mahimachandna28.workers.dev`. Then store the values as Worker
+secrets (add `--env staging` for staging):
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler secret put MICROSOFT_CLIENT_ID
+npx wrangler secret put MICROSOFT_CLIENT_SECRET
+```
+
+`MICROSOFT_TENANT` (plain variable, default `common`) can pin sign-in to one
+directory. `GET /api/auth/oauth/providers` shows which providers are enabled.
 
 ## Deploy
 

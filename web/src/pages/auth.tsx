@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { HOME_FOR } from '../components/chrome';
+import { oauthErrorText, SocialSignIn } from '../components/social';
 import { Field, Link, LogoMark, Notice, useTitle } from '../components/ui';
 import { api, errorText, session, SHOW_ADMIN_DEMO } from '../lib/api';
 import { deliveryPoint } from '../lib/location';
@@ -52,7 +53,8 @@ export function LoginPage() {
   const [email, setEmail] = useState(roleHint ? (DEMO.find((d) => d.role === roleHint)?.email ?? '') : '');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const oauthError = r.query.get('oauth_error');
+  const [err, setErr] = useState<string | null>(oauthError ? oauthErrorText(oauthError) : null);
   const submit = async (e: Event) => {
     e.preventDefault();
     setErr(null);
@@ -70,6 +72,7 @@ export function LoginPage() {
   };
   return (
     <AuthShell title="Log in to TOMATO" sub="Customers, restaurant partners, riders and admins all sign in here.">
+      <SocialSignIn next={r.query.get('next')} />
       <form onSubmit={submit} class="stack" noValidate>
         {err && <Notice kind="error">{err}</Notice>}
         <Field label="Email">
@@ -172,6 +175,7 @@ export function SignupPage() {
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
   return (
     <AuthShell title="Create your account" sub="Order from the best kitchens near you and track every delivery live.">
+      <SocialSignIn next={r.query.get('next')} />
       <form onSubmit={submit} class="stack" noValidate>
         {err && <Notice kind="error">{err}</Notice>}
         <Field label="Full name" error={touched ? errors.name : null}>
@@ -200,6 +204,48 @@ export function SignupPage() {
       <p class="center">
         Already have an account? <Link href="/login">Log in</Link>
       </p>
+    </AuthShell>
+  );
+}
+
+/**
+ * Landing page after Google/Microsoft sign-in. The Worker puts the session
+ * token in the URL fragment (never sent to servers); it is read once, removed
+ * from the address bar and history, checked with /api/auth/me, then stored.
+ */
+export function AuthCallbackPage() {
+  useTitle('Signing in');
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const frag = new URLSearchParams(location.hash.slice(1));
+    const token = frag.get('token');
+    const next = frag.get('next');
+    history.replaceState(history.state, '', location.pathname);
+    if (!token) {
+      setErr(oauthErrorText('OAUTH_FAILED'));
+      return;
+    }
+    api<{ user: Session['user'] }>('GET', '/api/auth/me', undefined, {
+      auth: false,
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(({ user }) => {
+        session.set({ token, user });
+        toast(`Welcome, ${user.name.split(' ')[0]}!`, 'ok');
+        navigate(safeNext(next, user.role), { replace: true });
+      })
+      .catch((e) => setErr(errorText(e)));
+  }, []);
+  return (
+    <AuthShell title={err ? 'Sign-in failed' : 'Signing you in…'} sub={err ? '' : 'One moment.'}>
+      {err && (
+        <>
+          <Notice kind="error">{err}</Notice>
+          <Link class="btn btn-primary btn-block" href="/login">
+            Back to log in
+          </Link>
+        </>
+      )}
     </AuthShell>
   );
 }

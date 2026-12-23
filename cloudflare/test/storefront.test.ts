@@ -649,8 +649,9 @@ describe('admin dashboard', () => {
 describe('storefront OpenAPI', () => {
   it('documents every storefront route and nothing else', async () => {
     const { storefrontPaths } = await import('../src/docs/storefront-openapi');
-    const { default: source } = await import('../src/http/storefront.ts?raw');
-    const mounted = [...String(source).matchAll(/app\.(get|post)\(\s*'([^']+)'/g)]
+    const { default: storefront } = await import('../src/http/storefront.ts?raw');
+    const { default: oauth } = await import('../src/http/oauth-routes.ts?raw');
+    const mounted = [...`${String(storefront)}\n${String(oauth)}`.matchAll(/app\.(get|post)\(\s*'([^']+)'/g)]
       .map((m) => `${m[1]} ${m[2]!.replace(/:(\w+)/g, '{$1}')}`)
       .sort();
     const documented = Object.entries(storefrontPaths)
@@ -664,6 +665,7 @@ describe('storefront OpenAPI', () => {
     expect(spec.paths['/api/payments/webhook']).toBeDefined();
     expect(spec.paths['/api/checkout/orders']).toBeDefined();
     expect(spec.paths['/api/payments/razorpay/verify']).toBeDefined();
+    expect(spec.paths['/api/auth/oauth/{provider}/start']).toBeDefined();
   });
 });
 

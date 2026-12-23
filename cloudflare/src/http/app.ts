@@ -36,6 +36,7 @@ import {
 } from './context';
 import { AppError, errorBody, parse, unwrap } from './errors';
 import { serveStatic } from './static';
+import { registerOAuth } from './oauth-routes';
 import { registerStorefront } from './storefront';
 import { POLICIES, rateLimit } from './rate-limit';
 
@@ -340,6 +341,7 @@ export function createApp() {
 
   // ---------------------------------------------------- storefront (TOMATO web app)
   registerStorefront(app);
+  registerOAuth(app);
 
   // -------------------------------------------------------------------- errors
   app.notFound(async (c) => {
