@@ -236,6 +236,24 @@ reset to 0.
 | Support samples (section 7) | captured live; match the order's state (READY, rider assigned) |
 | Four-role browser flow (Playwright on the live site) | 83 API requests, all 2xx and same origin, no browser errors; customer EventSource: snapshot, payment, status ×3, eta ×4, dispatch, rider_assigned, location, delivered, end |
 
+## Re-verification from a clean build (2026-12-23, ~00:40 UTC)
+
+The 100/100 above depends on production running the fixed build, so the
+whole chain was repeated from a clean checkout of `cd5e822`:
+
+| Step | Result |
+|---|---|
+| Clean builds (`dist`, `public`, generated assets removed first) | root `npm run build`, typecheck, lint: clean; Worker web build + bundle: 3,799 KiB / 831 KiB gzip |
+| Cloudflare tests | **60/60** (9 files) |
+| Node tests (Postgres + Redis) | **188/188** (34 files) |
+| Deploy | version `3c23c626-1e14-4bee-a8a3-f0fef477286d` (no Worker code change since `81068444`; only docs changed) |
+| `/ready` | D1, coordinator, secrets ok; D1 round trip 8 ms (Worker), 19 ms (coordinator) |
+| Live smoke | **71/71 PASS**: `/docs`, idempotency under 5 concurrent creates, webhook (missing, wrong secret, tampered, stale → 401; amount mismatch → 422; valid → 200), READY → offer via queue → Durable Object in 3.5 s, 5 concurrent accepts → one assignment, `POST /api/eval/actors` 201 in 172 ms |
+| Read-only audit | **50/50 PASS** |
+| Browser, four roles | 83 API requests, all 2xx and same origin, no browser errors; customer EventSource received status, eta, rider_assigned, location, delivered, end |
+| Runtime errors since the deploy (Workers observability + analytics) | 0 error-level log events; Worker: 276 requests on `3c23c626`, 0 errors (CPU p50 1.8 ms); coordinator DO: 196 successful calls, 1 `clientDisconnected` (caller hung up), 0 code errors |
+| Secrets | none in 13 served pages, assets and API responses (patterns: `whsec_`, `*_SECRET=`, `sk-ant-`, private keys, bearer tokens, the admin password); none in git history; only `.env.example` (placeholders plus the challenge's published test webhook secret) is tracked |
+
 ## Open items
 
 - **D1 write budget during the audit.** The staging load runs brought the account to ~99k of the free plan's 100k rows written per day (shared by production and staging) on 2026-12-22, so the production deploy was held until the 00:00 UTC reset to keep it verifiable. Done, see "Production after the deploy" below.
