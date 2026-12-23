@@ -3,6 +3,7 @@ import { HOME_FOR } from '../components/chrome';
 import { Field, Link, LogoMark, Notice, useTitle } from '../components/ui';
 import { api, errorText, session, SHOW_ADMIN_DEMO } from '../lib/api';
 import { deliveryPoint } from '../lib/location';
+import { customerSignup } from '../lib/roles';
 import { navigate, useRoute } from '../lib/router';
 import { toast } from '../lib/toast';
 import type { Role, Session } from '../lib/types';
@@ -149,14 +150,8 @@ export function SignupPage() {
       await api(
         'POST',
         '/api/auth/register',
-        {
-          name: f.name.trim(),
-          email: f.email.trim(),
-          password: f.password,
-          phone: phone || undefined,
-          lat: p.lat,
-          lng: p.lng,
-        },
+        // Storefront signup always creates a customer: role 'customer' is sent explicitly.
+        customerSignup({ name: f.name, email: f.email, password: f.password, phone, lat: p.lat, lng: p.lng }),
         { auth: false },
       );
       const s = await api<Session>(

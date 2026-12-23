@@ -1,4 +1,6 @@
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { customerSignup, restaurantSignup, riderSignup } from '../../web/src/lib/roles';
 import { call, actors } from './helpers';
 
 describe('auth', () => {
@@ -102,5 +104,57 @@ describe('CORS', () => {
     expect(bad.headers.get('Access-Control-Allow-Origin')).toBeNull();
     const get = await call('GET', '/health', { headers: { Origin: 'https://evil.example' } });
     expect(get.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+});
+
+describe('public signup roles (exact web app payloads)', () => {
+  const unique = () => `${crypto.randomUUID()}@signup.test`;
+  const usersWith = async (email: string) =>
+    (await env.DB.prepare('SELECT count(*) AS n FROM users WHERE email = ?').bind(email).first<{ n: number }>())!.n;
+
+  it('storefront signup creates a customer, then login and /me carry that role', async () => {
+    const email = unique();
+    const body = customerSignup({
+      name: 'Asha',
+      email,
+      password: 'Sup3rSecret!',
+      phone: '9876543210',
+      lat: 28.6315,
+      lng: 77.2167,
+    });
+    expect(body.role).toBe('customer');
+    const reg = await call('POST', '/api/auth/register', { body });
+    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
+    expect(reg.body.user).toMatchObject({ email, role: 'customer' });
+    const login = await call('POST', '/api/auth/login', { body: { email, password: 'Sup3rSecret!' } });
+    expect(login.body.user.role).toBe('customer');
+    const me = await call('GET', '/api/auth/me', { token: login.body.token });
+    expect(me.body.user.role).toBe('customer');
+  });
+
+  it('restaurant and rider signups send and receive their exact roles', async () => {
+    const restaurant = await call('POST', '/api/auth/register', {
+      body: restaurantSignup({ name: 'Dosa Hut', email: unique(), password: 'Sup3rSecret!', lat: 28.61, lng: 77.21 }),
+    });
+    expect(restaurant.status, JSON.stringify(restaurant.body)).toBe(201);
+    expect(restaurant.body.user.role).toBe('restaurant');
+    const rider = await call('POST', '/api/auth/register', {
+      body: riderSignup({ name: 'Ravi', email: unique(), password: 'Sup3rSecret!', capacity: 2 }),
+    });
+    expect(rider.status, JSON.stringify(rider.body)).toBe(201);
+    expect(rider.body.user.role).toBe('rider');
+  });
+
+  it('refuses admin, unknown, wrongly cased and missing roles without creating a user', async () => {
+    for (const role of ['admin', 'user', 'Customer', 'RIDER', undefined]) {
+      const email = unique();
+      const res = await call('POST', '/api/auth/register', {
+        body: { role, name: 'Mallory', email, password: 'Sup3rSecret!' },
+      });
+      expect(res.status, String(role)).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.message).toContain("Expected 'customer' | 'restaurant' | 'rider'");
+      expect(await usersWith(email)).toBe(0);
+    }
   });
 });

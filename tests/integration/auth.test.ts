@@ -38,6 +38,14 @@ describe('authentication and roles', () => {
     expect(admin.status).toBe(400);
     expect(admin.body).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
 
+    for (const role of ['user', 'Customer', 'RIDER', undefined]) {
+      const res = await request(app)
+        .post('/api/auth/register')
+        .send({ role, email: `bad-role-${String(role)}@x.io`, password: 'Sup3rSecret!', name: 'M' });
+      expect(res.status, String(role)).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+
     const bad = await request(app).post('/api/auth/register').send({ role: 'customer', email: 'nope', password: '1' });
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe('VALIDATION_ERROR');

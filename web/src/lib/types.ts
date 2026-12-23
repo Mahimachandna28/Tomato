@@ -1,7 +1,8 @@
 // Shapes returned by the TOMATO backend (cloudflare/src). Kept in one place so
 // pages agree with the API contract.
 
-export type Role = 'customer' | 'restaurant' | 'rider' | 'admin';
+export type { Role } from './roles'; // one role list, checked against the backend schema
+import type { Role } from './roles';
 export type OrderStatus = 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED';
 export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED';
 
