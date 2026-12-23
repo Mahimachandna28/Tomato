@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { HOME_FOR } from '../components/chrome';
 import { GoogleSignIn, oauthErrorText } from '../components/social';
-import { Field, Link, LogoMark, Notice, useTitle } from '../components/ui';
+import { Field, Link, Mascot, Notice, useTitle } from '../components/ui';
 import { api, errorText, session, SHOW_ADMIN_DEMO } from '../lib/api';
 import { deliveryPoint } from '../lib/location';
 import { customerSignup } from '../lib/roles';
@@ -36,7 +36,7 @@ function AuthShell({ title, sub, children }: { title: string; sub: string; child
     <main id="main" class="auth-page">
       <div class="auth-card">
         <div class="auth-brand">
-          <LogoMark size={44} />
+          <Mascot size={104} />
           <h1>{title}</h1>
           <p class="muted">{sub}</p>
         </div>

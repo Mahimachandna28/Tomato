@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { session } from '../lib/api';
 import { cart, cartCount } from '../lib/cart';
 import { catalog, searchCatalog } from '../lib/catalog';
@@ -146,6 +146,7 @@ export function SearchBox({ autoFocus = false, big = false }: { autoFocus?: bool
     if (pick) return go(pick.href);
     go(`/search?q=${encodeURIComponent(q.trim())}`);
   };
+  const listId = useId();
   return (
     <form class={`search ${big ? 'search-big' : ''}`} role="search" onSubmit={submit} ref={wrap}>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" class="search-icon">
@@ -158,7 +159,9 @@ export function SearchBox({ autoFocus = false, big = false }: { autoFocus?: bool
         type="search"
         placeholder="Search for restaurants, dishes or cuisines"
         aria-label="Search for restaurants, dishes or cuisines"
+        role="combobox"
         aria-autocomplete="list"
+        aria-controls={listId}
         aria-expanded={open && suggestions.length > 0}
         value={q}
         autoFocus={autoFocus}
@@ -181,7 +184,7 @@ export function SearchBox({ autoFocus = false, big = false }: { autoFocus?: bool
         }}
       />
       {open && suggestions.length > 0 && (
-        <ul class="suggest" role="listbox">
+        <ul class="suggest" role="listbox" id={listId}>
           {suggestions.map((s, i) => (
             <li key={s.href} role="option" aria-selected={i === active}>
               <a

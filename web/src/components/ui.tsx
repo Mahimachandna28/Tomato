@@ -19,13 +19,19 @@ export function Link({
   );
 }
 
-/** The TOMATO mark: an original tomato with a leaf crown. */
+/** The TOMATO mark: an original round tomato with a mint leaf crown, outlined like a sticker. */
 export function LogoMark({ size = 34 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" class="logo-mark">
-      <circle cx="32" cy="36" r="24" fill="currentColor" />
-      <ellipse cx="22.5" cy="28" rx="6" ry="3.6" fill="#fff" opacity=".38" transform="rotate(-32 22.5 28)" />
-      <path d="M32 14l4-8 2 9 8-3-6 7 8 4-10 1-6 6-6-6-10-1 8-4-6-7 8 3 2-9z" fill="#2E9E4F" />
+      <circle cx="32" cy="37" r="23" fill="currentColor" stroke="#2A1A14" stroke-width="3.2" />
+      <ellipse cx="22.5" cy="29" rx="5.5" ry="3.2" fill="#F3EBD2" opacity=".75" transform="rotate(-32 22.5 29)" />
+      <path
+        d="M32 17.5l3.6-7.5 2.2 8.2 7.8-2.6-5.4 6.4 7.6 3.6-9.4 1-6.4 5.6-6.4-5.6-9.4-1 7.6-3.6-5.4-6.4 7.8 2.6 2.2-8.2z"
+        fill="#9DBB9A"
+        stroke="#2A1A14"
+        stroke-width="2.4"
+        stroke-linejoin="round"
+      />
     </svg>
   );
 }
@@ -35,7 +41,52 @@ export function Logo({ light = false }: { light?: boolean }) {
     <Link href="/" class={`logo ${light ? 'logo-light' : ''}`} aria-label="TOMATO home">
       <LogoMark />
       <span class="logo-word">TOMATO</span>
+      <span class="logo-tag" aria-hidden="true">
+        live
+      </span>
     </Link>
+  );
+}
+
+/**
+ * Tomi, the TOMATO mascot: an original, friendly tomato drawn in the brand
+ * palette. Decorative only (aria-hidden); never carries information.
+ */
+export function Mascot({
+  size = 120,
+  moving = false,
+  class: cls = '',
+}: {
+  size?: number;
+  moving?: boolean;
+  class?: string;
+}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" class={`mascot ${cls}`}>
+      <ellipse cx="62" cy="112" rx="30" ry="5" fill="#2A1A14" opacity=".14" />
+      {moving && (
+        <g stroke="#2A1A14" stroke-width="4" stroke-linecap="round">
+          <path d="M4 58h14M8 72h12M4 86h14" />
+        </g>
+      )}
+      <ellipse cx="62" cy="68" rx="40" ry="37" fill="#C54F2D" stroke="#2A1A14" stroke-width="4" />
+      <ellipse cx="42" cy="50" rx="10" ry="5.5" fill="#F3EBD2" opacity=".7" transform="rotate(-32 42 50)" />
+      <path d="M62 30c1-7 3-12 7-17" fill="none" stroke="#2A1A14" stroke-width="5" stroke-linecap="round" />
+      <path
+        d="M62 39l5.2-10 3 11.2 11-3.6-7.6 8.8 10.6 5-13.2 1.4-9 7.8-9-7.8-13.2-1.4 10.6-5-7.6-8.8 11 3.6 3-11.2z"
+        fill="#9DBB9A"
+        stroke="#2A1A14"
+        stroke-width="3.5"
+        stroke-linejoin="round"
+      />
+      <ellipse cx="49" cy="70" rx="5" ry="6.5" fill="#2A1A14" />
+      <ellipse cx="75" cy="70" rx="5" ry="6.5" fill="#2A1A14" />
+      <circle cx="50.8" cy="67.6" r="1.8" fill="#F3EBD2" />
+      <circle cx="76.8" cy="67.6" r="1.8" fill="#F3EBD2" />
+      <ellipse cx="38" cy="83" rx="6.5" ry="3.8" fill="#F2C34E" />
+      <ellipse cx="86" cy="83" rx="6.5" ry="3.8" fill="#F2C34E" />
+      <path d="M53 84c5 7 13 7 18 0" fill="none" stroke="#2A1A14" stroke-width="4" stroke-linecap="round" />
+    </svg>
   );
 }
 
@@ -237,7 +288,7 @@ export function Empty({ title, text, action }: { title: string; text?: string; a
   return (
     <div class="empty">
       <div class="empty-art" aria-hidden="true">
-        <LogoMark size={64} />
+        <Mascot size={96} />
       </div>
       <h3>{title}</h3>
       {text && <p class="muted">{text}</p>}

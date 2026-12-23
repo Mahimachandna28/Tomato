@@ -103,7 +103,7 @@ export function SearchPage() {
         </p>
       </div>
 
-      <div class="cat-strip" role="list" aria-label="Categories">
+      <div class="cat-strip" role="group" aria-label="Categories">
         <button type="button" class={`chip ${!cat ? 'chip-on' : ''}`} onClick={() => set('cat', null)}>
           All
         </button>

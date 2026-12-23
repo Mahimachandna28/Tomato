@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import { SearchBox } from '../components/chrome';
 import { DishCard, RestaurantCard } from '../components/shop';
-import { CardSkeleton, Link, Notice, Photo, useTitle } from '../components/ui';
+import { CardSkeleton, Link, Mascot, Notice, Photo, useTitle } from '../components/ui';
 import { catalog, loadCatalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
 import { deliveryPoint } from '../lib/location';
@@ -109,6 +109,12 @@ export function HomePage() {
             </div>
             <div class="hero-chip hero-chip-1">🛵 Rider 1.2 km away</div>
             <div class="hero-chip hero-chip-2">⏱ Arriving in 24 min</div>
+            <div class="hero-burst">
+              Hot &amp;
+              <br />
+              fresh!
+            </div>
+            <Mascot size={118} moving class="hero-mascot" />
           </div>
         </div>
       </section>
@@ -205,13 +211,14 @@ export function HomePage() {
 
       <section class="section container">
         <div class="promo">
+          <Mascot size={110} class="promo-mascot" />
           <div>
             <h2>Watch your order come to you</h2>
             <p>
               Every order gets a live map, an ETA that updates as your rider moves, and a timeline from kitchen to
               doorstep.
             </p>
-            <Link href={open[0] ? `/restaurant/${open[0].slug}` : '/search'} class="btn btn-light">
+            <Link href={open[0] ? `/restaurant/${open[0].slug}` : '/search'} class="btn btn-primary btn-lg">
               Start an order
             </Link>
           </div>

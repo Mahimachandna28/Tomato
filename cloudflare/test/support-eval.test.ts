@@ -1,4 +1,6 @@
+import { exports } from 'cloudflare:workers';
 import { afterEach, describe, expect, it } from 'vitest';
+import { STATIC_BINARY } from '../src/generated/static-assets';
 import type { AiProvider } from '../../src/modules/support/providers/types';
 import { setAiProviderOverride } from '../src/support/service';
 import { actors, call, db, parkAllRiders, readyOrder, waitForOffer } from './helpers';
@@ -196,5 +198,27 @@ describe('web app (served by the Worker)', () => {
     expect((await call('GET', '/assets/nope.js')).status).toBe(404);
     expect((await call('GET', '/swagger/swagger-ui-bundle.js')).status).toBe(200);
     expect((await call('GET', '/api/unknown')).body.error.code).toBe('ROUTE_NOT_FOUND');
+  });
+
+  it('serves the self-hosted brand fonts byte-for-byte as font/woff2, with their licences', async () => {
+    const worker = (exports as unknown as { default: Fetcher }).default;
+    const css = await call('GET', '/assets/app.css');
+    expect(String(css.body)).toContain('fonts/fredoka-latin.woff2');
+    expect(String(css.body)).toContain('Nunito Sans');
+    for (const name of ['fredoka-latin', 'fredoka-latin-ext', 'nunito-sans-latin', 'nunito-sans-latin-ext']) {
+      const path = `/assets/fonts/${name}.woff2`;
+      const res = await worker.fetch(new Request(`https://tomato.test${path}`));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Type')).toBe('font/woff2');
+      expect(res.headers.get('Cache-Control')).toContain('max-age=');
+      const got = new Uint8Array(await res.arrayBuffer());
+      const want = Uint8Array.from(atob(STATIC_BINARY[path]!), (c) => c.charCodeAt(0));
+      expect(got.length).toBeGreaterThan(1000);
+      expect(got).toEqual(want);
+      // WOFF2 signature 'wOF2': a text round-trip would have corrupted it
+      expect(String.fromCharCode(...got.slice(0, 4))).toBe('wOF2');
+    }
+    expect((await call('GET', '/assets/fonts/OFL-Fredoka.txt')).status).toBe(200);
+    expect((await call('GET', '/assets/fonts/OFL-NunitoSans.txt')).status).toBe(200);
   });
 });

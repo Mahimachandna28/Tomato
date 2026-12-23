@@ -30,6 +30,8 @@ export async function buildApp() {
         },
       },
     ],
+    // Fonts are served as files from /assets/fonts, next to app.css.
+    external: ['fonts/*'],
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
     legalComments: 'none',
