@@ -21,11 +21,9 @@ export interface Env {
   PAYMENT_WEBHOOK_SECRET?: string;
   EVAL_API_KEY?: string;
   AI_API_KEY?: string;
-  /** Social sign-in (optional; a provider is enabled when both its values are set). */
+  /** Google sign-in (optional; enabled when both values are set). */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  MICROSOFT_CLIENT_ID?: string;
-  MICROSOFT_CLIENT_SECRET?: string;
 
   // Plain vars (all optional; defaults below match the Node backend's src/config/env.ts)
   [key: string]: unknown;

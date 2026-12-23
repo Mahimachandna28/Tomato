@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { HOME_FOR } from '../components/chrome';
-import { AuthMethods, oauthErrorText, useProviders } from '../components/social';
+import { GoogleSignIn, oauthErrorText } from '../components/social';
 import { Field, Link, LogoMark, Notice, useTitle } from '../components/ui';
 import { api, errorText, session, SHOW_ADMIN_DEMO } from '../lib/api';
 import { deliveryPoint } from '../lib/location';
@@ -51,10 +51,6 @@ export function LoginPage() {
   const r = useRoute();
   const roleHint = r.query.get('role') as Role | null;
   const [email, setEmail] = useState(roleHint ? (DEMO.find((d) => d.role === roleHint)?.email ?? '') : '');
-  const providers = useProviders();
-  const [emailChosen, setEmailChosen] = useState(Boolean(roleHint) || r.query.get('method') === 'email');
-  // With no social provider configured the email form is the only way in, so it starts open.
-  const emailOpen = emailChosen || (providers !== null && !providers.some((p) => p.enabled));
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const oauthError = r.query.get('oauth_error');
@@ -76,39 +72,31 @@ export function LoginPage() {
   };
   return (
     <AuthShell title="Log in to TOMATO" sub="Customers, restaurant partners, riders and admins all sign in here.">
-      {err && !emailOpen && <Notice kind="error">{err}</Notice>}
-      <AuthMethods
-        next={r.query.get('next')}
-        providers={providers}
-        emailOpen={emailOpen}
-        onEmail={() => setEmailChosen(true)}
-      />
-      {emailOpen && (
-        <form id="email-auth" onSubmit={submit} class="stack" noValidate>
-          {err && <Notice kind="error">{err}</Notice>}
-          <Field label="Email">
-            <input
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-            />
-          </Field>
-          <Field label="Password">
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-            />
-          </Field>
-          <button class="btn btn-primary btn-block btn-lg" disabled={busy || !email || !password}>
-            {busy ? 'Logging in…' : 'Log in'}
-          </button>
-        </form>
-      )}
+      <GoogleSignIn next={r.query.get('next')} />
+      <form id="email-auth" onSubmit={submit} class="stack" noValidate>
+        {err && <Notice kind="error">{err}</Notice>}
+        <Field label="Email">
+          <input
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+          />
+        </Field>
+        <Field label="Password">
+          <input
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+          />
+        </Field>
+        <button class="btn btn-primary btn-block btn-lg" disabled={busy || !email || !password}>
+          {busy ? 'Logging in…' : 'Log in'}
+        </button>
+      </form>
       <div class="demo-box">
         <p>
           <strong>Demo accounts</strong> (password <code>Password123!</code>)
@@ -122,7 +110,6 @@ export function LoginPage() {
               onClick={() => {
                 setEmail(d.email);
                 setPassword('Password123!');
-                setEmailChosen(true);
               }}
             >
               {d.label}
@@ -148,9 +135,6 @@ export function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
-  const providers = useProviders();
-  const [emailChosen, setEmailChosen] = useState(r.query.get('method') === 'email');
-  const emailOpen = emailChosen || (providers !== null && !providers.some((p) => p.enabled));
   const phone = f.phone.replace(/[\s-]/g, '');
   const errors = {
     name: f.name.trim().length < 2 ? 'Enter your name' : null,
@@ -191,39 +175,32 @@ export function SignupPage() {
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
   return (
     <AuthShell title="Create your account" sub="Order from the best kitchens near you and track every delivery live.">
-      <AuthMethods
-        next={r.query.get('next')}
-        providers={providers}
-        emailOpen={emailOpen}
-        onEmail={() => setEmailChosen(true)}
-      />
-      {emailOpen && (
-        <form id="email-auth" onSubmit={submit} class="stack" noValidate>
-          {err && <Notice kind="error">{err}</Notice>}
-          <Field label="Full name" error={touched ? errors.name : null}>
-            <input autoComplete="name" value={f.name} onInput={set('name')} />
-          </Field>
-          <Field label="Email" error={touched ? errors.email : null}>
-            <input type="email" autoComplete="email" value={f.email} onInput={set('email')} />
-          </Field>
-          <Field label="Mobile number (optional)" error={touched ? errors.phone : null}>
-            <input
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              value={f.phone}
-              onInput={set('phone')}
-              placeholder="98765 43210"
-            />
-          </Field>
-          <Field label="Password" hint="At least 8 characters" error={touched ? errors.password : null}>
-            <input type="password" autoComplete="new-password" value={f.password} onInput={set('password')} />
-          </Field>
-          <button class="btn btn-primary btn-block btn-lg" disabled={busy}>
-            {busy ? 'Creating account…' : 'Create account'}
-          </button>
-        </form>
-      )}
+      <GoogleSignIn next={r.query.get('next')} />
+      <form id="email-auth" onSubmit={submit} class="stack" noValidate>
+        {err && <Notice kind="error">{err}</Notice>}
+        <Field label="Full name" error={touched ? errors.name : null}>
+          <input autoComplete="name" value={f.name} onInput={set('name')} />
+        </Field>
+        <Field label="Email" error={touched ? errors.email : null}>
+          <input type="email" autoComplete="email" value={f.email} onInput={set('email')} />
+        </Field>
+        <Field label="Mobile number (optional)" error={touched ? errors.phone : null}>
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={f.phone}
+            onInput={set('phone')}
+            placeholder="98765 43210"
+          />
+        </Field>
+        <Field label="Password" hint="At least 8 characters" error={touched ? errors.password : null}>
+          <input type="password" autoComplete="new-password" value={f.password} onInput={set('password')} />
+        </Field>
+        <button class="btn btn-primary btn-block btn-lg" disabled={busy}>
+          {busy ? 'Creating account…' : 'Create account'}
+        </button>
+      </form>
       <p class="center">
         Already have an account? <Link href="/login">Log in</Link>
       </p>
@@ -232,7 +209,7 @@ export function SignupPage() {
 }
 
 /**
- * Landing page after Google/Microsoft sign-in. The Worker puts the session
+ * Landing page after Google sign-in. The Worker puts the session
  * token in the URL fragment (never sent to servers); it is read once, removed
  * from the address bar and history, checked with /api/auth/me, then stored.
  */

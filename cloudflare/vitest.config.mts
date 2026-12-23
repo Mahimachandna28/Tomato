@@ -25,12 +25,10 @@ export default defineConfig(async () => {
             RAZORPAY_KEY_ID: 'rzp_test_TomatoUnitTest',
             RAZORPAY_KEY_SECRET: 'unit-test-razorpay-key-secret',
             RAZORPAY_WEBHOOK_SECRET: 'unit-test-razorpay-webhook-secret',
-            // Test-only social sign-in clients (no real app behind them); the providers'
-            // token endpoints are stubbed in test/oauth.test.ts.
+            // Test-only Google sign-in client (no real app behind it); Google's token
+            // and key endpoints are stubbed in test/oauth.test.ts.
             GOOGLE_CLIENT_ID: 'google-test-client.apps.googleusercontent.com',
             GOOGLE_CLIENT_SECRET: 'google-test-secret',
-            MICROSOFT_CLIENT_ID: '00000000-0000-4000-8000-00000000c1d0',
-            MICROSOFT_CLIENT_SECRET: 'microsoft-test-secret',
           },
         },
       }),

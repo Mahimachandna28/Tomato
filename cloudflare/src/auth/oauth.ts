@@ -1,13 +1,12 @@
-// Social sign-in with Google and Microsoft (OpenID Connect, authorization code
+// Social sign-in with Google (OpenID Connect, authorization code
 // flow with PKCE). The browser only ever talks to the provider and to this
 // Worker; client secrets stay in Worker secrets.
 //
 // Account rules:
 // - A known (provider, subject) signs in to the user it is linked to.
 // - A new social account becomes a **customer** (never restaurant, rider or admin).
-// - An account is only created or linked when the provider vouches that the
-//   email is verified (Google `email_verified`; Microsoft personal accounts, or
-//   `xms_edov` for work/school accounts). Otherwise: OAUTH_EMAIL_UNVERIFIED.
+// - An account is only created or linked when Google vouches that the email is
+//   verified (`email_verified`). Otherwise: OAUTH_EMAIL_UNVERIFIED.
 // - If the email already belongs to a TOMATO account, the social account is
 //   linked only when that account is a customer. Otherwise sign-in is refused
 //   (OAUTH_EMAIL_IN_USE), so a social login can never take over a restaurant,
@@ -19,7 +18,7 @@ import { b64url, b64urlDecode } from './jwt';
 import { NO_PASSWORD } from './password';
 import { issue, USER_SQL, type UserRow } from './service';
 
-export const PROVIDERS = ['google', 'microsoft'] as const;
+export const PROVIDERS = ['google'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 
 interface ProviderConfig {
@@ -31,8 +30,8 @@ interface ProviderConfig {
   tokenUrl: string;
   /** Provider signing keys (JWKS) for the ID token signature. */
   jwksUrl: string;
-  /** Checks the ID token issuer (and tenant for Microsoft). */
-  issuerOk(iss: unknown, claims: Record<string, unknown>): boolean;
+  /** Checks the ID token issuer. */
+  issuerOk(iss: unknown): boolean;
   /** The account's email, only if the provider vouches that it is verified; otherwise null. */
   verifiedEmail(claims: Record<string, unknown>): string | null;
   /** The account's email as given (verified or not), for error reporting only. */
@@ -45,9 +44,6 @@ const asEmail = (v: unknown): string | null => {
   const s = str(v)?.toLowerCase();
   return s && s.length <= 254 && EMAIL.test(s) ? s : null;
 };
-
-/** Tenant id of personal Microsoft accounts (Outlook.com, Hotmail, Live). */
-export const MSA_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
 
 export function providerConfig(env: Env, id: ProviderId): ProviderConfig | null {
   if (id === 'google') {
@@ -67,42 +63,13 @@ export function providerConfig(env: Env, id: ProviderId): ProviderConfig | null 
       email: (c) => asEmail(c.email),
     };
   }
-  const clientId = str(env.MICROSOFT_CLIENT_ID);
-  const clientSecret = str(env.MICROSOFT_CLIENT_SECRET);
-  if (!clientId || !clientSecret) return null;
-  // 'common' accepts work/school and personal accounts; a tenant id pins one directory.
-  const tenant = str(env.MICROSOFT_TENANT) ?? 'common';
-  const multi = ['common', 'organizations', 'consumers'].includes(tenant);
-  return {
-    id,
-    name: 'Microsoft',
-    clientId,
-    clientSecret,
-    authorizeUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/authorize`,
-    tokenUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
-    jwksUrl: `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/discovery/v2.0/keys`,
-    issuerOk: (iss, c) => {
-      const m =
-        typeof iss === 'string' ? /^https:\/\/login\.microsoftonline\.com\/([0-9a-f-]{36})\/v2\.0$/.exec(iss) : null;
-      if (!m || c.tid !== m[1]) return false;
-      return multi || m[1] === tenant;
-    },
-    // Personal Microsoft accounts (consumer tenant): the sign-in email is verified by
-    // Microsoft. Work/school accounts: only when the token carries xms_edov=true
-    // (optional claim: the email's domain is verified by the directory's owner).
-    verifiedEmail: (c) => {
-      const email = asEmail(c.email) ?? (c.tid === MSA_TENANT ? asEmail(c.preferred_username) : null);
-      const verified = c.tid === MSA_TENANT || c.xms_edov === true || c.xms_edov === 'true' || c.xms_edov === '1';
-      return verified ? email : null;
-    },
-    email: (c) => asEmail(c.email) ?? asEmail(c.preferred_username),
-  };
+  return null;
 }
 
 export function providerList(env: Env) {
   return PROVIDERS.map((id) => {
     const p = providerConfig(env, id);
-    return { id, name: id === 'google' ? 'Google' : 'Microsoft', enabled: Boolean(p) };
+    return { id, name: 'Google', enabled: Boolean(p) };
   });
 }
 
@@ -268,8 +235,8 @@ export const clearJwksCache = () => jwksCache.clear();
 /**
  * Exchanges the code at the provider's token endpoint (server to server, with
  * the client secret, PKCE verifier and the same redirect URI) and verifies the
- * ID token: RS256 signature against the provider's keys, audience, issuer
- * (and Microsoft tenant), expiry, issued-at and nonce. Nothing the browser
+ * ID token: RS256 signature against the provider's keys, audience, issuer,
+ * expiry, issued-at and nonce. Nothing the browser
  * sends about the user is trusted; identity comes only from this token.
  */
 export async function exchangeCode(p: ProviderConfig, code: string, redirectUri: string, s: OAuthState) {
@@ -301,7 +268,7 @@ export async function exchangeCode(p: ProviderConfig, code: string, redirectUri:
   const audOk = aud === p.clientId || (Array.isArray(aud) && aud.includes(p.clientId));
   if (
     !audOk ||
-    !p.issuerOk(claims.iss, claims) ||
+    !p.issuerOk(claims.iss) ||
     typeof claims.exp !== 'number' ||
     claims.exp < now - 60 ||
     (typeof claims.iat === 'number' && claims.iat > now + 300) ||

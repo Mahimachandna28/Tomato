@@ -7,7 +7,7 @@ const oauthProvider = {
   name: 'provider',
   in: 'path',
   required: true,
-  schema: { type: 'string', enum: ['google', 'microsoft'] },
+  schema: { type: 'string', enum: ['google'] },
 };
 const json = (description: string) => ({
   description,
@@ -134,14 +134,14 @@ export const storefrontPaths = {
     get: {
       tags: ['Auth'],
       summary: 'Social sign-in providers and whether each is configured',
-      responses: { '200': json('{ providers: [{ id: "google" | "microsoft", name, enabled }] }') },
+      responses: { '200': json('{ providers: [{ id: "google", name, enabled }] }') },
     },
   },
   '/api/auth/oauth/{provider}/start': {
     get: {
       tags: ['Auth'],
       summary:
-        'Browser navigation: redirects (302) to Google or Microsoft sign-in (OpenID Connect, PKCE, state and nonce in a signed HttpOnly cookie). Optional `next` is a same-site path to return to.',
+        'Browser navigation: redirects (302) to Google sign-in (OpenID Connect, PKCE, state and nonce in a signed HttpOnly cookie). Optional `next` is a same-site path to return to.',
       parameters: [oauthProvider, { name: 'next', in: 'query', schema: { type: 'string' } }],
       responses: { '302': { description: 'Redirect to the provider, or to /login?oauth_error=CODE' } },
     },

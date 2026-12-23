@@ -1,13 +1,13 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { b64url } from '../src/auth/jwt';
-import { clearJwksCache, MSA_TENANT, providerList, safeNext } from '../src/auth/oauth';
+import { clearJwksCache, providerList, safeNext } from '../src/auth/oauth';
 import { NO_PASSWORD } from '../src/auth/password';
 import { call as rawCall } from './helpers';
 
 /**
- * Social sign-in. The test environment has fake Google and Microsoft client
- * credentials (vitest.config.mts). Only the providers' HTTP endpoints are
+ * Google sign-in. The test environment has a fake Google client ID and secret
+ * (vitest.config.mts). Only Google's HTTP endpoints are
  * stubbed (token exchange and published signing keys); ID tokens are really
  * RS256-signed with a test key, and everything else (state cookie, PKCE,
  * single-use state, signature and claim checks, accounts in D1, the issued
@@ -15,11 +15,8 @@ import { call as rawCall } from './helpers';
  */
 const ORIGIN = 'https://tomato.test';
 const GOOGLE_CLIENT = 'google-test-client.apps.googleusercontent.com';
-const MS_CLIENT = '00000000-0000-4000-8000-00000000c1d0';
-const ORG_TENANT = '11111111-2222-4333-8444-555555555555';
 const enc = new TextEncoder();
 const GOOGLE_JWKS = 'https://www.googleapis.com/oauth2/v3/certs';
-const MS_JWKS = 'https://login.microsoftonline.com/common/discovery/v2.0/keys';
 
 // Each request from its own test address, so the shared auth rate limit (20/min per IP) does not trip.
 let ipSeq = 0;
@@ -71,9 +68,8 @@ function stubProvider(claims: Claims, opts: TokenOpts = {}) {
   let nonce = '';
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url === GOOGLE_JWKS || url === MS_JWKS) return Response.json({ keys: [provider.jwk] });
-    if (url !== 'https://oauth2.googleapis.com/token' && !url.startsWith('https://login.microsoftonline.com/'))
-      return real(input, init);
+    if (url === GOOGLE_JWKS) return Response.json({ keys: [provider.jwk] });
+    if (url !== 'https://oauth2.googleapis.com/token') return real(input, init);
     calls.push({ url, form: new URLSearchParams(String(init?.body)) });
     if (opts.status) return Response.json({ error: opts.error ?? 'invalid_grant' }, { status: opts.status });
     return Response.json({ access_token: 'at', token_type: 'Bearer', id_token: await idToken(claims(nonce), opts) });
@@ -86,7 +82,7 @@ afterEach(() => {
 });
 
 /** Runs /start, returns the provider redirect, its query, and the state cookie. */
-async function start(p: 'google' | 'microsoft', next = '/orders') {
+async function start(p: 'google', next = '/orders') {
   const res = await call('GET', `/api/auth/oauth/${p}/start?next=${encodeURIComponent(next)}`);
   expect(res.status).toBe(302);
   const location = new URL(res.headers.get('Location')!);
@@ -98,7 +94,7 @@ const callback = (p: string, query: string, cookie?: string) =>
 const errorOf = (res: { headers: Headers }) => new URL(res.headers.get('Location')!).searchParams.get('oauth_error');
 
 /** Full round trip: start, provider "consent", callback with the stubbed provider. */
-async function signIn(p: 'google' | 'microsoft', claims: Claims, opts: TokenOpts & { next?: string } = {}) {
+async function signIn(p: 'google', claims: Claims, opts: TokenOpts & { next?: string } = {}) {
   const stub = stubProvider(claims, opts);
   const s = await start(p, opts.next);
   stub.setNonce(s.q.get('nonce')!);
@@ -125,36 +121,6 @@ const google =
     exp: exp(),
     ...extra,
   });
-/** Personal Microsoft account (consumer tenant: email verified by Microsoft). */
-const msPersonal =
-  (email: string, extra: Record<string, unknown> = {}): Claims =>
-  (nonce) => ({
-    iss: `https://login.microsoftonline.com/${MSA_TENANT}/v2.0`,
-    tid: MSA_TENANT,
-    aud: MS_CLIENT,
-    sub: `m-${email}`,
-    email,
-    preferred_username: email,
-    name: 'Manu Microsoft',
-    nonce,
-    exp: exp(),
-    ...extra,
-  });
-/** Work/school account in a directory; verified only with xms_edov. */
-const msWork =
-  (email: string, extra: Record<string, unknown> = {}): Claims =>
-  (nonce) => ({
-    iss: `https://login.microsoftonline.com/${ORG_TENANT}/v2.0`,
-    tid: ORG_TENANT,
-    aud: MS_CLIENT,
-    sub: `w-${email}`,
-    email,
-    preferred_username: email,
-    name: 'Wren Work',
-    nonce,
-    exp: exp(),
-    ...extra,
-  });
 
 const me = async (token: string | null) => (await call('GET', '/api/auth/me', { token: token! })).body.user;
 const usersByEmail = (email: string) =>
@@ -170,10 +136,7 @@ const register = (role: 'customer' | 'restaurant' | 'rider', email: string) =>
 describe('social sign-in: start', () => {
   it('lists configured providers', async () => {
     const res = await call('GET', '/api/auth/oauth/providers');
-    expect(res.body.providers).toEqual([
-      { id: 'google', name: 'Google', enabled: true },
-      { id: 'microsoft', name: 'Microsoft', enabled: true },
-    ]);
+    expect(res.body.providers).toEqual([{ id: 'google', name: 'Google', enabled: true }]);
     expect(providerList({} as never).every((p) => !p.enabled)).toBe(true);
   });
 
@@ -196,19 +159,17 @@ describe('social sign-in: start', () => {
     expect(s.setCookie).toMatch(/Max-Age=600/);
   });
 
-  it('redirects to Microsoft (common tenant: personal and work/school accounts)', async () => {
-    const s = await start('microsoft');
-    expect(s.location.origin + s.location.pathname).toBe(
-      'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-    );
-    expect(s.q.get('client_id')).toBe(MS_CLIENT);
-    expect(s.q.get('redirect_uri')).toBe(`${ORIGIN}/api/auth/oauth/microsoft/callback`);
-  });
-
   it('unknown providers go back to login with an error', async () => {
-    const res = await call('GET', '/api/auth/oauth/facebook/start');
-    expect(res.status).toBe(302);
-    expect(res.headers.get('Location')).toBe(`${ORIGIN}/login?oauth_error=OAUTH_UNKNOWN_PROVIDER`);
+    // Microsoft sign-in was removed: its routes now behave like any unknown provider.
+    for (const path of [
+      '/api/auth/oauth/facebook/start',
+      '/api/auth/oauth/microsoft/start',
+      '/api/auth/oauth/microsoft/callback?code=c&state=s',
+    ]) {
+      const res = await call('GET', path);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get('Location'), path).toBe(`${ORIGIN}/login?oauth_error=OAUTH_UNKNOWN_PROVIDER`);
+    }
   });
 
   it('only keeps same-site return paths', () => {
@@ -248,22 +209,6 @@ describe('social sign-up and login', () => {
     expect(await usersByEmail(email)).toHaveLength(1);
   });
 
-  it('Microsoft personal account: signup creates a customer; login returns the same account', async () => {
-    const email = unique('manu');
-    const r = await signIn('microsoft', msPersonal(email));
-    const user = await me(r.token);
-    expect(user).toMatchObject({ email, role: 'customer', name: 'Manu Microsoft' });
-    vi.restoreAllMocks();
-    const again = await signIn('microsoft', msPersonal(email));
-    expect((await me(again.token)).id).toBe(user.id);
-  });
-
-  it('Microsoft work/school account: signup with a domain-verified email (xms_edov)', async () => {
-    const email = unique('wren');
-    const r = await signIn('microsoft', msWork(email, { xms_edov: true }));
-    expect(await me(r.token)).toMatchObject({ email, role: 'customer' });
-  });
-
   it('the issued token is a normal Tomato JWT with customer rights only', async () => {
     const r = await signIn('google', google(unique('rights')));
     expect((await call('GET', '/api/me/addresses', { token: r.token! })).status).toBe(200);
@@ -284,11 +229,9 @@ describe('social sign-up and login', () => {
 
 describe('verified email and existing accounts', () => {
   it('refuses unverified emails and creates nothing', async () => {
-    const cases: ['google' | 'microsoft', Claims, string][] = [
+    const cases: ['google', Claims, string][] = [
       ['google', google(unique('unv-g'), { email_verified: false }), 'google unverified'],
       ['google', google(unique('unv-g2'), { email_verified: undefined }), 'google no claim'],
-      ['microsoft', msWork(unique('unv-w')), 'work account without xms_edov'],
-      ['microsoft', msWork(unique('unv-w2'), { xms_edov: false }), 'work account xms_edov false'],
     ];
     for (const [p, claims, name] of cases) {
       const r = await signIn(p, claims);
@@ -302,19 +245,16 @@ describe('verified email and existing accounts', () => {
   });
 
   it('refuses an account without an email', async () => {
-    const r = await signIn('microsoft', msPersonal(unique('x'), { email: undefined, preferred_username: 'no-email' }));
+    const r = await signIn('google', google(unique('x'), { email: undefined }));
     expect(r.error).toBe('OAUTH_EMAIL_MISSING');
   });
 
   it('links a verified email to the existing customer: same user, no duplicate, password still works', async () => {
-    for (const [p, claims] of [
-      ['google', google],
-      ['microsoft', msPersonal],
-    ] as const) {
-      const email = unique(`link-${p}`);
+    {
+      const email = unique('link-google');
       const reg = await register('customer', email);
       expect(reg.status).toBe(201);
-      const r = await signIn(p, claims(email));
+      const r = await signIn('google', google(email));
       expect((await me(r.token)).id).toBe(reg.body.user.id);
       expect(await usersByEmail(email)).toHaveLength(1);
       expect((await call('POST', '/api/auth/login', { body: { email, password: 'Sup3rSecret!' } })).status).toBe(200);
@@ -337,7 +277,7 @@ describe('verified email and existing accounts', () => {
     )
       .bind(crypto.randomUUID(), admin)
       .run();
-    const r = await signIn('microsoft', msPersonal(admin));
+    const r = await signIn('google', google(admin));
     expect(r.error).toBe('OAUTH_EMAIL_IN_USE');
     expect(await usersByEmail(admin)).toEqual([expect.objectContaining({ role: 'admin' })]);
     const links = await env.DB.prepare(
@@ -356,8 +296,6 @@ describe('callback security', () => {
     expect(errorOf(await callback('google', 'code=c&state=other', s.cookie))).toBe('OAUTH_STATE_MISMATCH');
     const tampered = s.cookie.replace(/.$/, (ch) => (ch === 'A' ? 'B' : 'A'));
     expect(errorOf(await callback('google', `code=c&state=${state}`, tampered))).toBe('OAUTH_STATE_MISMATCH');
-    // a Google state cookie cannot be replayed on the Microsoft callback
-    expect(errorOf(await callback('microsoft', `code=c&state=${state}`, s.cookie))).toBe('OAUTH_STATE_MISMATCH');
     expect(stub.calls).toHaveLength(0);
   });
 
@@ -391,7 +329,7 @@ describe('callback security', () => {
   });
 
   it('rejects forged, unsigned, wrong-audience, wrong-issuer, wrong-nonce and expired ID tokens', async () => {
-    const cases: [string, 'google' | 'microsoft', Claims, TokenOpts][] = [
+    const cases: [string, 'google', Claims, TokenOpts][] = [
       ['signed by another key', 'google', google(unique('s')), { key: attacker }],
       ['unknown key id', 'google', google(unique('k')), { kid: 'nope' }],
       ['alg none', 'google', google(unique('n0')), { alg: 'none' }],
@@ -406,7 +344,6 @@ describe('callback security', () => {
         (n) => google(unique('f'), { iat: Math.floor(Date.now() / 1000) + 3600 })(n),
         {},
       ],
-      ['microsoft issuer/tenant mismatch', 'microsoft', (n) => msPersonal(unique('t'), { tid: ORG_TENANT })(n), {}],
     ];
     for (const [name, p, claims, opts] of cases) {
       const r = await signIn(p, claims, opts);

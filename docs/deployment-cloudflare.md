@@ -186,97 +186,68 @@ when they are missing.
 Migration `0002_storefront.sql` adds the storefront tables. After `wrangler d1 migrations apply DB --remote`, seed the demo catalogue once as admin:
 `POST /api/admin/catalog/seed`. It is idempotent and keeps menu edits. See [tomato-storefront.md](tomato-storefront.md).
 
-## Social sign-in (Google, Microsoft)
+## Google sign-in
 
-The login and signup pages offer **Continue with Google**, **Continue with Microsoft**
-and **Continue with Email**. A provider button is enabled only when both of its values
-(client ID and secret) are set as Worker secrets; until then it is shown disabled and
-email/password works as before. `GET /api/auth/oauth/providers` shows what is enabled.
-
-**Status:** implemented and tested with signed test tokens (`test/oauth.test.ts`); it is
-**not production-ready until real Google and Microsoft credentials are configured and a
-real sign-in with each provider has been tested.**
+Tomato supports exactly two ways to sign in: **Continue with Google** and **email and
+password**. The Google button appears on the login and signup pages only when the Worker
+has both Google secrets; otherwise the pages offer email and password alone.
+`GET /api/auth/oauth/providers` reports whether Google is enabled.
 
 ### How it works (`src/auth/oauth.ts`, `src/http/oauth-routes.ts`)
 
 - OpenID Connect authorization-code flow with **PKCE (S256)**, a random **state** and
   **nonce**, kept in a 10-minute signed cookie (`HttpOnly; Secure; SameSite=Lax`,
-  path `/api/auth/oauth`). Each state is **single use** (table `oauth_used_states`), so a
-  replayed callback is refused.
-- The Worker exchanges the code server to server with the client secret and the exact
-  same redirect URI, then verifies the ID token: **RS256 signature** against the provider's
-  published keys, **audience** (client ID), **issuer** (and Microsoft tenant), **expiry**,
-  **issued-at** and **nonce**. Nothing the browser sends about the user is trusted.
-- **Verified email is required** to create or link an account:
-  Google `email_verified: true`; Microsoft personal accounts (verified by Microsoft); Microsoft
-  work/school accounts only with the `xms_edov: true` claim. Otherwise `OAUTH_EMAIL_UNVERIFIED`.
-- A known (provider, subject) logs in to its linked user. A new verified email creates a
-  **customer** (no password). A verified email that matches an existing **customer** is
-  linked to it (no duplicate account). Restaurant, rider and admin accounts are never
-  signed in or changed this way (`OAUTH_EMAIL_IN_USE`); social sign-in never grants those roles.
+  path `/api/auth/oauth`). Each state is **single use** (table `oauth_used_states`).
+- The Worker exchanges the code with Google server to server (client secret, same
+  redirect URI) and verifies the ID token: **RS256 signature** against Google's published
+  keys, **audience**, **issuer**, **expiry**, **issued-at** and **nonce**. Nothing the
+  browser sends about the user is trusted.
+- Accounts are created or linked only for a Google-**verified** email (`email_verified`);
+  otherwise `OAUTH_EMAIL_UNVERIFIED`.
+- A known Google account logs in to its linked user. A new verified email creates a
+  **customer** (no password). A verified email matching an existing **customer** is linked
+  to it (no duplicate). Restaurant, rider and admin accounts are never signed in or
+  changed this way (`OAUTH_EMAIL_IN_USE`).
 - After success the Worker issues the normal Tomato JWT and redirects to
   `/auth/callback#token=…`; the app reads the fragment once, removes it from the address
   bar, checks it with `/api/auth/me` and stores the session as for email login.
-- Client secrets exist only as Worker secrets; the browser only ever sees the client ID
-  in the provider's own URL.
 
 ### Callback URLs to register (exact)
 
-| Environment | Google                                                                                   | Microsoft                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Production  | `https://tomato-live.mahimachandna28.workers.dev/api/auth/oauth/google/callback`         | `https://tomato-live.mahimachandna28.workers.dev/api/auth/oauth/microsoft/callback`         |
-| Staging     | `https://tomato-live-staging.mahimachandna28.workers.dev/api/auth/oauth/google/callback` | `https://tomato-live-staging.mahimachandna28.workers.dev/api/auth/oauth/microsoft/callback` |
+| Environment | Authorized redirect URI                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| Production  | `https://tomato-live.mahimachandna28.workers.dev/api/auth/oauth/google/callback`         |
+| Staging     | `https://tomato-live-staging.mahimachandna28.workers.dev/api/auth/oauth/google/callback` |
 
-If you add a custom domain, register its callback URLs too and set the plain variable
-`PUBLIC_BASE_URL` to that origin.
-
-### Google setup
+### Google Cloud setup
 
 1. Google Cloud console → create or pick a project.
-2. **APIs & Services → OAuth consent screen**: user type _External_; app name _TOMATO_;
-   support email; scopes `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`
-   (basic, no verification review needed). While in _Testing_, add your test users;
-   publish the app to let anyone sign in.
-3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
-   type _Web application_; **Authorized redirect URIs**: the Google URLs above.
-   (Authorized JavaScript origins are not needed.)
-4. Copy the client ID and client secret into the secrets below.
+2. **Google Auth Platform / OAuth consent screen**: user type _External_; app name
+   _TOMATO_; support email; scopes `openid`, `.../auth/userinfo.email`,
+   `.../auth/userinfo.profile`. While the app is in _Testing_, add every Google account
+   that should be able to sign in under **Audience → Test users**; publish the app to
+   open it to everyone.
+3. **Clients (Credentials) → Create OAuth client ID**: type _Web application_;
+   **Authorized redirect URIs**: the URLs above.
+4. Save the client ID and secret as Worker secrets.
 
-### Microsoft setup
+### Worker secrets
 
-1. Microsoft Entra admin center (entra.microsoft.com) → **App registrations → New registration**.
-2. Supported account types: _Accounts in any organizational directory and personal
-   Microsoft accounts_ (for personal + work/school). Redirect URI: platform **Web**,
-   the Microsoft production URL above; add the staging URL under **Authentication**.
-3. **Certificates & secrets → New client secret**; copy the secret **Value** (not its ID).
-4. **Token configuration → Add optional claim → ID → `email` and `xms_edov`** (needed for
-   work/school accounts to count as verified; accept the Microsoft Graph `email` permission prompt).
-5. **API permissions**: Microsoft Graph delegated `openid`, `email`, `profile` (default `User.Read` can stay).
-6. Copy the **Application (client) ID** and the secret value into the secrets below.
+| Name                   | Kind                | Value                                                          |
+| ---------------------- | ------------------- | -------------------------------------------------------------- |
+| `GOOGLE_CLIENT_ID`     | secret              | Google OAuth client ID (ends in `.apps.googleusercontent.com`) |
+| `GOOGLE_CLIENT_SECRET` | secret              | Google OAuth client secret                                     |
+| `PUBLIC_BASE_URL`      | plain var, optional | public origin, only for a custom domain                        |
 
-### Environment variables and secrets
-
-| Name                      | Kind                | Value                                                                                                                         |
-| ------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `GOOGLE_CLIENT_ID`        | secret              | Google OAuth client ID                                                                                                        |
-| `GOOGLE_CLIENT_SECRET`    | secret              | Google OAuth client secret                                                                                                    |
-| `MICROSOFT_CLIENT_ID`     | secret              | Entra Application (client) ID                                                                                                 |
-| `MICROSOFT_CLIENT_SECRET` | secret              | Entra client secret value                                                                                                     |
-| `MICROSOFT_TENANT`        | plain var, optional | `common` (default: personal + work/school), `consumers` (personal only), `organizations` (work/school only), or one tenant ID |
-| `PUBLIC_BASE_URL`         | plain var, optional | public origin, only for a custom domain                                                                                       |
-
-Set them on each environment (add `--env staging` for staging); never put them in
-`wrangler.jsonc`, the web app or git:
+The names must match exactly (upper case). Set them per environment (add `--env staging`
+for staging); never put them in `wrangler.jsonc`, the web app or git:
 
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
-npx wrangler secret put MICROSOFT_CLIENT_ID
-npx wrangler secret put MICROSOFT_CLIENT_SECRET
 ```
 
-Secrets take effect without a redeploy. Then sign in once with a Google account and with a
-personal and a work Microsoft account on staging before relying on it in production.
+Secrets take effect without a redeploy of the code.
 
 ## Deploy
 
