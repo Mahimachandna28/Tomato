@@ -818,6 +818,11 @@ input:disabled {
   box-shadow: 0 3px 0 var(--ink);
   margin-bottom: 16px;
   transform: rotate(-2deg);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 .hero h1 {
   font-size: clamp(2.8rem, 7.5vw, 5.4rem);
@@ -3512,6 +3517,222 @@ p a,
 }
 .empty h3 {
   font-size: 1.5rem;
+}
+
+/* ------------------------------------------------ delivery location: manual address */
+.loc-pop {
+  border: 2px solid var(--ink);
+  box-shadow: var(--pop);
+  border-radius: var(--radius-sm);
+}
+.loc-pop:has(.addr-form) {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--header-h) - 16px);
+}
+.loc-current {
+  display: grid;
+  gap: 2px;
+  background: var(--pear-50);
+  border: 2px dashed var(--pear-ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.loc-current-k {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+  font-weight: 700;
+}
+.loc-current strong {
+  font-family: var(--display);
+  font-weight: 600;
+  color: var(--ink);
+}
+.loc-current span,
+.loc-current small {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.loc-current .loc-edit {
+  justify-self: start;
+  margin-top: 6px;
+}
+.loc-manual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--pear);
+  color: var(--ink);
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--ink);
+  transition:
+    transform 0.12s,
+    box-shadow 0.12s;
+}
+.loc-manual:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 var(--ink);
+}
+.loc-manual .chev {
+  margin-left: auto;
+  color: var(--ink);
+}
+.loc-manual.on {
+  background: var(--crema);
+}
+.loc-gps {
+  font-family: var(--display);
+  font-size: 1rem;
+  border: 2px solid transparent;
+}
+.loc-gps:hover {
+  border-color: var(--red-ink);
+}
+.addr-form {
+  display: grid;
+  gap: 12px;
+  padding: 12px 4px 4px;
+}
+.loc-pop .addr-form {
+  padding: 14px 6px 6px;
+}
+.addr-form-title {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+.addr-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+.af-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.af-house,
+.af-street,
+.af-landmark {
+  grid-column: 1 / -1;
+}
+.af-field label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.af-field label [aria-hidden] {
+  color: var(--red-ink);
+}
+.af-opt {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.af-field input {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+}
+.af-bad input {
+  border-color: var(--red-ink);
+  background: #fff4ef;
+}
+.af-err {
+  color: var(--red-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.af-err::before {
+  content: '⚠ ';
+}
+.af-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.af-label legend {
+  float: left;
+  margin-right: 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.af-label .chip {
+  position: relative;
+  padding: 4px 13px;
+  font-size: 0.9rem;
+}
+.af-label .chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.af-label .chip:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.af-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--red-ink);
+  background: #fff4ef;
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+.af-actions {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.af-actions .btn-primary {
+  width: 100%;
+}
+.af-attrib {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--ink-3);
+  text-align: center;
+}
+.af-attrib a {
+  color: var(--ink-2);
+}
+.panel .addr-form {
+  max-width: 560px;
+}
+@media (max-width: 760px) {
+  .loc-pop:has(.addr-form) {
+    width: auto;
+  }
+  .loc-pop {
+    max-height: calc(100dvh - var(--header-h) - 16px);
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 420px) {
+  .addr-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

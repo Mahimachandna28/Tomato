@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Empty, Field, Notice, Spinner, useTitle } from '../components/ui';
 import { api, errorText, session } from '../lib/api';
-import { currentPosition, LOCALITIES } from '../lib/location';
+import { ManualAddressForm } from '../components/address-form';
+import { deliveryPoint, devicePoint } from '../lib/location';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
 import type { Address } from '../lib/types';
@@ -13,14 +14,6 @@ export function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [addresses, setAddresses] = useState<Address[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    label: 'Home',
-    address: '',
-    locality: LOCALITIES[0]!.id,
-    lat: LOCALITIES[0]!.lat,
-    lng: LOCALITIES[0]!.lng,
-  });
-  const [adding, setAdding] = useState(false);
 
   const load = () =>
     Promise.all([
@@ -48,32 +41,15 @@ export function AccountPage() {
       setSaving(false);
     }
   };
-  const addAddress = async (e: Event) => {
-    e.preventDefault();
-    setAdding(true);
-    try {
-      await api('POST', '/api/me/addresses', {
-        label: form.label,
-        address: form.address.trim(),
-        lat: form.lat,
-        lng: form.lng,
-      });
-      setForm({ ...form, address: '' });
-      toast('Address saved', 'ok');
-      await load();
-    } catch (e2) {
-      toast(errorText(e2), 'error');
-    } finally {
-      setAdding(false);
-    }
-  };
-  const act = async (path: string, msg: string) => {
+  const act = async (path: string, msg: string): Promise<boolean> => {
     try {
       await api('POST', path, {});
       toast(msg, 'ok');
       await load();
+      return true;
     } catch (e2) {
       toast(errorText(e2), 'error');
+      return false;
     }
   };
 
@@ -143,7 +119,12 @@ export function AccountPage() {
                   <button
                     type="button"
                     class="link-btn bad"
-                    onClick={() => void act(`/api/me/addresses/${a.id}/delete`, 'Address removed')}
+                    onClick={() =>
+                      void act(`/api/me/addresses/${a.id}/delete`, 'Address removed').then((ok) => {
+                        // the removed address can no longer be the delivery location
+                        if (ok && deliveryPoint.get().addressId === a.id) deliveryPoint.set(devicePoint());
+                      })
+                    }
                   >
                     Delete
                   </button>
@@ -153,57 +134,13 @@ export function AccountPage() {
           </ul>
         )}
         <h3>Add an address</h3>
-        <form class="form-grid" onSubmit={addAddress}>
-          <Field label="Flat, building and street">
-            <input
-              value={form.address}
-              onInput={(e) => setForm({ ...form, address: (e.target as HTMLInputElement).value })}
-              required
-              minLength={5}
-            />
-          </Field>
-          <Field label="Area">
-            <select
-              value={form.locality}
-              onChange={async (e) => {
-                const v = (e.target as HTMLSelectElement).value;
-                if (v === 'gps') {
-                  try {
-                    const p = await currentPosition();
-                    setForm({ ...form, ...p, locality: 'gps' });
-                  } catch (er) {
-                    toast((er as Error).message, 'error');
-                  }
-                  return;
-                }
-                const l = LOCALITIES.find((x) => x.id === v)!;
-                setForm({ ...form, locality: l.id, lat: l.lat, lng: l.lng });
-              }}
-            >
-              {LOCALITIES.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}, {l.area}
-                </option>
-              ))}
-              <option value="gps">◎ Use my current location</option>
-            </select>
-          </Field>
-          <Field label="Label">
-            <select
-              value={form.label}
-              onChange={(e) => setForm({ ...form, label: (e.target as HTMLSelectElement).value })}
-            >
-              <option>Home</option>
-              <option>Work</option>
-              <option>Other</option>
-            </select>
-          </Field>
-          <div>
-            <button class="btn btn-outline" disabled={adding || form.address.trim().length < 5}>
-              {adding ? 'Saving…' : 'Save address'}
-            </button>
-          </div>
-        </form>
+        <p class="muted">A new address becomes your default and your current delivery location.</p>
+        <ManualAddressForm
+          onSaved={() => {
+            toast('Address saved', 'ok');
+            void load();
+          }}
+        />
       </section>
     </main>
   );

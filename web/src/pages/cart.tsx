@@ -4,7 +4,9 @@ import { api, ApiError, errorText, newKey, session } from '../lib/api';
 import { cart, cartCount, clearCart, estimate, setCoupon, setQuantity, type Cart } from '../lib/cart';
 import { catalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
-import { currentPosition, deliveryPoint, LOCALITIES } from '../lib/location';
+import { ManualAddressForm } from '../components/address-form';
+import { pointFromSaved } from '../lib/address';
+import { deliveryPoint } from '../lib/location';
 import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
@@ -211,16 +213,10 @@ export function CheckoutPage() {
   const s = useStore(session)!;
   const point = useStore(deliveryPoint);
   const [addresses, setAddresses] = useState<Address[] | null>(null);
+  // 'new' = enter an address; 'active' = the typed address in use (not on the account); 'gps' = device location
   const [addrId, setAddrId] = useState<string>('new');
-  const [newAddr, setNewAddr] = useState({
-    label: 'Home',
-    address: '',
-    locality: LOCALITIES[0]!.id,
-    lat: point.lat,
-    lng: point.lng,
-    gps: false,
-    save: true,
-  });
+  const [gpsText, setGpsText] = useState('');
+  const [gpsSave, setGpsSave] = useState(true);
   const [contact, setContact] = useState({ name: s.user.name, phone: '' });
   const [notes, setNotes] = useState('');
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -233,15 +229,22 @@ export function CheckoutPage() {
     api<{ addresses: Address[] }>('GET', '/api/me/addresses')
       .then((r) => {
         setAddresses(r.addresses);
+        // start from the active delivery location; never swap a typed address for another one
+        const p = deliveryPoint.get();
+        const active = p.addressId && r.addresses.find((a) => a.id === p.addressId);
+        if (active) return setAddrId(active.id);
+        if (p.source === 'manual') return setAddrId('active');
+        if (p.source === 'gps') return setAddrId('gps');
         const def = r.addresses.find((a) => a.is_default) ?? r.addresses[0];
-        if (def) setAddrId(def.id);
+        if (def) {
+          setAddrId(def.id);
+          deliveryPoint.set(pointFromSaved(def));
+        }
       })
       .catch(() => setAddresses([]));
     api<{ phone: string | null; name: string }>('GET', '/api/me/profile')
       .then((p) => setContact((x) => ({ name: x.name || p.name, phone: x.phone || p.phone || '' })))
       .catch(() => undefined);
-    const loc = LOCALITIES.find((l) => l.name === point.label);
-    if (loc) setNewAddr((a) => ({ ...a, locality: loc.id, lat: loc.lat, lng: loc.lng }));
   }, []);
 
   const body = useMemo(
@@ -287,9 +290,22 @@ export function CheckoutPage() {
   }
 
   const chosen = addresses?.find((a) => a.id === addrId);
-  const addressText = chosen ? chosen.address : newAddr.address.trim();
+  const typed = addrId === 'active' && point.source === 'manual' && point.address ? point : null;
+  const gpsPoint = addrId === 'gps' && point.source === 'gps' ? point : null;
+  const address = chosen
+    ? { label: chosen.label, address: chosen.address, lat: chosen.lat, lng: chosen.lng }
+    : typed
+      ? { label: 'Home', address: typed.address!, lat: typed.lat, lng: typed.lng }
+      : gpsPoint && gpsText.trim().length >= 5
+        ? { label: 'Current location', address: gpsText.trim(), lat: gpsPoint.lat, lng: gpsPoint.lng }
+        : null;
+  const addressText = address?.address ?? '';
   const phoneOk = PHONE.test(contact.phone.replace(/[\s-]/g, ''));
-  const addrOk = chosen ? true : newAddr.address.trim().length >= 5;
+  const choose = (id: string) => {
+    setAddrId(id);
+    const a = addresses?.find((x) => x.id === id);
+    if (a) deliveryPoint.set(pointFromSaved(a));
+  };
   const unavailableId =
     quoteErr?.code === 'ITEM_UNAVAILABLE' || quoteErr?.code === 'ITEM_NOT_FOUND'
       ? (quoteErr.details as { menu_item_id?: string } | undefined)?.menu_item_id
@@ -298,7 +314,7 @@ export function CheckoutPage() {
   const place = async () => {
     setTouched(true);
     setErr(null);
-    if (!phoneOk || !addrOk || contact.name.trim().length < 2 || !quote) return;
+    if (!phoneOk || !address || contact.name.trim().length < 2 || !quote) return;
     setPlacing(true);
     // One idempotency key per cart + total: a retry after a network error cannot create a second order.
     const fp = JSON.stringify([body, quote.total, addressText]);
@@ -309,10 +325,7 @@ export function CheckoutPage() {
     const key = stored?.fp === fp ? stored.key : newKey();
     sessionStorage.setItem('tomato.checkout-key', JSON.stringify({ fp, key }));
     try {
-      const address = chosen
-        ? { label: chosen.label, address: chosen.address, lat: chosen.lat, lng: chosen.lng }
-        : { label: newAddr.label || 'Home', address: newAddr.address.trim(), lat: newAddr.lat, lng: newAddr.lng };
-      if (!chosen && newAddr.save) {
+      if (gpsPoint && gpsSave) {
         await api('POST', '/api/me/addresses', address).catch(() => undefined);
       }
       const res = await api<{ order: Order; quote: Quote }>(
@@ -353,13 +366,36 @@ export function CheckoutPage() {
               <div class="addr-list" role="radiogroup" aria-label="Delivery address">
                 {addresses.map((a) => (
                   <label key={a.id} class={`addr ${addrId === a.id ? 'on' : ''}`}>
-                    <input type="radio" name="addr" checked={addrId === a.id} onChange={() => setAddrId(a.id)} />
+                    <input type="radio" name="addr" checked={addrId === a.id} onChange={() => choose(a.id)} />
                     <span>
                       <strong>{a.label}</strong>
                       <small>{a.address}</small>
                     </span>
                   </label>
                 ))}
+                {point.source === 'manual' && point.address && !addresses.some((a) => a.id === point.addressId) && (
+                  <label class={`addr ${addrId === 'active' ? 'on' : ''}`}>
+                    <input
+                      type="radio"
+                      name="addr"
+                      checked={addrId === 'active'}
+                      onChange={() => setAddrId('active')}
+                    />
+                    <span>
+                      <strong>Your entered address</strong>
+                      <small>{point.address}</small>
+                    </span>
+                  </label>
+                )}
+                {point.source === 'gps' && (
+                  <label class={`addr ${addrId === 'gps' ? 'on' : ''}`}>
+                    <input type="radio" name="addr" checked={addrId === 'gps'} onChange={() => setAddrId('gps')} />
+                    <span>
+                      <strong>Current location</strong>
+                      <small>{point.detail}</small>
+                    </span>
+                  </label>
+                )}
                 <label class={`addr ${addrId === 'new' ? 'on' : ''}`}>
                   <input type="radio" name="addr" checked={addrId === 'new'} onChange={() => setAddrId('new')} />
                   <span>
@@ -368,61 +404,47 @@ export function CheckoutPage() {
                 </label>
               </div>
             )}
-            {addrId === 'new' && (
+            {addrId === 'gps' && point.source === 'gps' && (
               <div class="form-grid">
-                <Field label="Flat, building and street" error={touched && !addrOk ? 'Enter your full address' : null}>
+                <Field
+                  label="Flat, building and street"
+                  hint="Delivered to your device location; this helps the rider find your door."
+                  error={touched && gpsText.trim().length < 5 ? 'Please enter your flat, building and street.' : null}
+                >
                   <input
-                    value={newAddr.address}
+                    value={gpsText}
                     autoComplete="street-address"
-                    onInput={(e) => setNewAddr({ ...newAddr, address: (e.target as HTMLInputElement).value })}
+                    onInput={(e) => setGpsText((e.target as HTMLInputElement).value)}
                     placeholder="e.g. 14B, Regal Building, Sansad Marg"
                   />
-                </Field>
-                <Field label="Area" hint={newAddr.gps ? 'Using your device location' : undefined}>
-                  <select
-                    value={newAddr.gps ? 'gps' : newAddr.locality}
-                    onChange={async (e) => {
-                      const v = (e.target as HTMLSelectElement).value;
-                      if (v === 'gps') {
-                        try {
-                          const p = await currentPosition();
-                          setNewAddr({ ...newAddr, ...p, gps: true });
-                        } catch (er) {
-                          toast((er as Error).message, 'error');
-                        }
-                        return;
-                      }
-                      const l = LOCALITIES.find((x) => x.id === v)!;
-                      setNewAddr({ ...newAddr, locality: l.id, lat: l.lat, lng: l.lng, gps: false });
-                    }}
-                  >
-                    {LOCALITIES.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}, {l.area}
-                      </option>
-                    ))}
-                    <option value="gps">◎ Use my current location</option>
-                  </select>
-                </Field>
-                <Field label="Save as">
-                  <select
-                    value={newAddr.label}
-                    onChange={(e) => setNewAddr({ ...newAddr, label: (e.target as HTMLSelectElement).value })}
-                  >
-                    <option>Home</option>
-                    <option>Work</option>
-                    <option>Other</option>
-                  </select>
                 </Field>
                 <label class="check">
                   <input
                     type="checkbox"
-                    checked={newAddr.save}
-                    onChange={(e) => setNewAddr({ ...newAddr, save: (e.target as HTMLInputElement).checked })}
+                    checked={gpsSave}
+                    onChange={(e) => setGpsSave((e.target as HTMLInputElement).checked)}
                   />
                   Save this address for next time
                 </label>
               </div>
+            )}
+            {addrId === 'new' && (
+              <>
+                <ManualAddressForm
+                  onSaved={(p) => {
+                    api<{ addresses: Address[] }>('GET', '/api/me/addresses')
+                      .then((r) => {
+                        setAddresses(r.addresses);
+                        setAddrId(
+                          p.addressId && r.addresses.some((a) => a.id === p.addressId) ? p.addressId : 'active',
+                        );
+                      })
+                      .catch(() => setAddrId('active'));
+                    toast('Delivery address saved', 'ok');
+                  }}
+                />
+                {touched && <p class="field-err">Please save a delivery address to continue.</p>}
+              </>
             )}
           </section>
 

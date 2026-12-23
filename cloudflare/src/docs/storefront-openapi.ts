@@ -240,6 +240,26 @@ export const storefrontPaths = {
       responses: { '200': json('Profile'), ...errors },
     },
   },
+  '/api/geocode': {
+    post: {
+      tags: ['Storefront'],
+      summary: 'Locate a manually entered delivery address',
+      description:
+        'Looks up the street, city and PIN code on OpenStreetMap (Nominatim, India only; © OpenStreetMap contributors). Public, rate limited to 20 per minute per IP. Returns coordinates and a precision (street, locality or postcode). Never substitutes a location: 422 ADDRESS_NOT_FOUND when nothing matching the PIN code is found, 503 GEOCODER_UNAVAILABLE when the lookup service is down.',
+      requestBody: body({
+        type: 'object',
+        required: ['house', 'street', 'city', 'pin'],
+        properties: {
+          house: { type: 'string', description: 'House, flat or building number' },
+          street: { type: 'string', description: 'Street, area or locality' },
+          landmark: { type: 'string' },
+          city: { type: 'string' },
+          pin: { type: 'string', pattern: '^[1-9][0-9]{5}$', description: 'Indian 6-digit PIN code' },
+        },
+      }),
+      responses: { '200': json('{ lat, lng, precision, matched, address, attribution }'), ...errors },
+    },
+  },
   '/api/me/addresses': {
     get: {
       tags: ['Customer'],

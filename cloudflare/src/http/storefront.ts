@@ -19,6 +19,7 @@ import { QuoteSchema } from '../catalog/pricing';
 import { seedCatalog } from '../catalog/seed';
 import { catalogService } from '../catalog/service';
 import { coordinator } from '../dispatch/coordinator';
+import { geocode, GeocodeSchema } from '../geo/geocode';
 import { readIdempotencyKey } from '../orders/service';
 import {
   CreatePaymentSchema,
@@ -116,6 +117,10 @@ export function registerStorefront(app: Hono<AppEnv>) {
     return c.json(await profileService.update(c.env.DB, c.get('auth'), input));
   });
   const customerId = (c: { get: (k: 'auth') => { actorId?: string } }) => c.get('auth').actorId!;
+  // Manual delivery addresses: look up coordinates (guests too; rate limited per IP).
+  app.post('/api/geocode', rateLimit(POLICIES.geocode), async (c) =>
+    c.json(await geocode(parse(GeocodeSchema, await jsonBody(c)), new URL(c.req.url).origin)),
+  );
   app.get('/api/me/addresses', authenticate, authorize('customer'), async (c) =>
     c.json({ addresses: await addressService.list(c.env.DB, customerId(c)) }),
   );

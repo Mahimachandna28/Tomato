@@ -1,12 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
-import { session } from '../lib/api';
+import { pointFromSaved } from '../lib/address';
+import { api, session } from '../lib/api';
 import { cart, cartCount } from '../lib/cart';
 import { catalog, searchCatalog } from '../lib/catalog';
 import { currentPosition, deliveryPoint, LOCALITIES } from '../lib/location';
 import { navigate, useRoute } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
-import type { Role } from '../lib/types';
+import type { Address, Role } from '../lib/types';
+import { ManualAddressForm } from './address-form';
 import { Link, Logo, LogoMark, Photo, VegMark } from './ui';
 
 export const HOME_FOR: Record<Role, string> = {
@@ -16,19 +18,41 @@ export const HOME_FOR: Record<Role, string> = {
   admin: '/admin',
 };
 
+const PRECISION_NOTE: Record<string, string> = {
+  locality: 'Located to your area; your rider will use the full address.',
+  postcode: 'Located to your PIN code area; your rider will use the full address.',
+};
+
 function LocationPicker() {
   const point = useStore(deliveryPoint);
+  const s = useStore(session);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [saved, setSaved] = useState<Address[] | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const popId = useId();
+  const customer = s?.user.role === 'customer';
+  const close = (focus = false) => {
+    setOpen(false);
+    setManual(false);
+    if (focus) btn.current?.focus();
+  };
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', close);
+    const outside = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close(true);
+    document.addEventListener('mousedown', outside);
     document.addEventListener('keydown', esc);
-    return () => (document.removeEventListener('mousedown', close), document.removeEventListener('keydown', esc));
+    return () => (document.removeEventListener('mousedown', outside), document.removeEventListener('keydown', esc));
   }, [open]);
+  useEffect(() => {
+    if (!open || !customer) return;
+    api<{ addresses: Address[] }>('GET', '/api/me/addresses')
+      .then((r) => setSaved(r.addresses))
+      .catch(() => setSaved([]));
+  }, [open, customer]);
   const gps = async () => {
     setBusy(true);
     try {
@@ -39,16 +63,27 @@ function LocationPicker() {
         detail: `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`,
         source: 'gps',
       });
-      setOpen(false);
+      close(true);
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
   };
+  const personal = point.source === 'manual' || point.source === 'saved';
+  const others = (saved ?? []).filter((a) => a.id !== point.addressId);
   return (
     <div class="loc" ref={ref}>
-      <button type="button" class="loc-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        ref={btn}
+        class="loc-btn"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popId : undefined}
+        aria-label={`Delivering to ${point.label}, ${point.detail}. Change delivery location`}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path
             fill="currentColor"
@@ -64,27 +99,101 @@ function LocationPicker() {
         </span>
       </button>
       {open && (
-        <div class="loc-pop" role="listbox" aria-label="Choose delivery area">
+        <div class="loc-pop" id={popId} role="dialog" aria-label="Choose delivery location">
+          {personal && !manual && (
+            <div class="loc-current">
+              <span class="loc-current-k">Delivering to</span>
+              <strong>{point.label}</strong>
+              <span>{point.address ?? point.detail}</span>
+              {point.precision && PRECISION_NOTE[point.precision] && <small>{PRECISION_NOTE[point.precision]}</small>}
+              {point.source === 'manual' && (
+                <button type="button" class="btn btn-light btn-sm loc-edit" onClick={() => setManual(true)}>
+                  ✎ Edit address
+                </button>
+              )}
+            </div>
+          )}
           <button type="button" class="loc-gps" onClick={gps} disabled={busy}>
             ◎ {busy ? 'Locating…' : 'Use my current location'}
           </button>
-          <div class="loc-head">Popular areas</div>
-          {LOCALITIES.map((l) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={point.label === l.name}
-              class={`loc-opt ${point.label === l.name ? 'on' : ''}`}
-              key={l.id}
-              onClick={() => {
-                deliveryPoint.set({ lat: l.lat, lng: l.lng, label: l.name, detail: l.area, source: 'locality' });
-                setOpen(false);
+          <button
+            type="button"
+            class={`loc-manual ${manual ? 'on' : ''}`}
+            aria-expanded={manual}
+            onClick={() => setManual(!manual)}
+          >
+            <span aria-hidden="true">✎</span> Enter address manually
+            <span class="chev" aria-hidden="true">
+              {manual ? '▴' : '▾'}
+            </span>
+          </button>
+          {manual && (
+            <ManualAddressForm
+              initial={point.source === 'manual' ? point.manual : undefined}
+              onSaved={(p) => {
+                toast(p.addressId ? 'Delivery address saved to your account' : 'Delivery address saved', 'ok');
+                close(true);
               }}
-            >
-              <strong>{l.name}</strong>
-              <span>{l.area}</span>
-            </button>
-          ))}
+              onCancel={() => setManual(false)}
+            />
+          )}
+          {!manual && customer && others.length > 0 && (
+            <>
+              <div class="loc-head" id={`${popId}-saved`}>
+                Saved addresses
+              </div>
+              <div role="group" aria-labelledby={`${popId}-saved`}>
+                {others.map((a) => (
+                  <button
+                    type="button"
+                    class="loc-opt loc-saved"
+                    key={a.id}
+                    onClick={() => {
+                      deliveryPoint.set(pointFromSaved(a));
+                      if (!a.is_default) void api('POST', `/api/me/addresses/${a.id}/default`).catch(() => undefined);
+                      close(true);
+                    }}
+                  >
+                    <strong>{a.label}</strong>
+                    <span>{a.address}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {!manual && (
+            <>
+              <div class="loc-head" id={`${popId}-areas`}>
+                Popular areas
+              </div>
+              <div role="group" aria-labelledby={`${popId}-areas`}>
+                {LOCALITIES.map((l) => {
+                  const on = point.source === 'locality' && point.label === l.name;
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      class={`loc-opt ${on ? 'on' : ''}`}
+                      key={l.id}
+                      onClick={() => {
+                        deliveryPoint.set({
+                          lat: l.lat,
+                          lng: l.lng,
+                          label: l.name,
+                          detail: l.area,
+                          source: 'locality',
+                        });
+                        close(true);
+                      }}
+                    >
+                      <strong>{l.name}</strong>
+                      <span>{l.area}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

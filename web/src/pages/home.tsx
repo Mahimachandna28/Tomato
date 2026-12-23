@@ -75,7 +75,10 @@ export function HomePage() {
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <span class="eyebrow">Delivering in {point.label}</span>
+            <span class="eyebrow">
+              {point.source === 'manual' || point.source === 'saved' ? 'Delivering to ' : 'Delivering in '}
+              {point.label}
+            </span>
             <h1>
               Good food.
               <br />

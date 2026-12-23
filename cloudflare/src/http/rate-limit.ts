@@ -21,6 +21,7 @@ export const POLICIES = {
   support: { binding: 'RL_SUPPORT', name: 'support', limit: 20, key: 'user' },
   webhook: { binding: 'RL_WEBHOOK', name: 'webhook', limit: 6000, key: 'ip' },
   evalActors: { binding: 'RL_EVAL', name: 'eval_actors', limit: 60, key: 'ip' },
+  geocode: { binding: 'RL_GEOCODE', name: 'geocode', limit: 20, key: 'ip' },
 } as const satisfies Record<string, { binding: string; name: string; limit: number; key: KeyStrategy }>;
 
 export function rateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]): MiddlewareHandler<AppEnv> {

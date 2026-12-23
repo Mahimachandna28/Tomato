@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { Footer, Header, HOME_FOR } from './components/chrome';
 import { CartConflict, ItemSheet } from './components/shop';
 import { Empty, Link, Toasts } from './components/ui';
+import { startAddressSync } from './lib/address';
 import { session } from './lib/api';
 import { loadCatalog } from './lib/catalog';
 import { match, navigate, useRoute } from './lib/router';
@@ -145,4 +146,5 @@ function App() {
 
 const root = document.getElementById('app')!;
 root.textContent = '';
+startAddressSync();
 render(<App />, root);
