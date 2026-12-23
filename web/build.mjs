@@ -2,12 +2,14 @@
 //
 //   TOMATO_API_URL=https://tomato-api.onrender.com node web/build.mjs
 //
-// Copies index.html and assets/ to web/dist/, points the app at the API
+// Bundles the app (build-app.mjs), copies index.html and assets/ to web/dist/, points the app at the API
 // (assets/config.js) and adds a Content-Security-Policy that allows exactly
-// this site and that API origin. Uses only Node built-ins: no install step.
+// this site and that API origin (plus the food-photo CDN). Razorpay Checkout
+// needs the same-origin Cloudflare deployment; this build keeps script-src 'self'.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildApp } from './build-app.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, 'dist');
@@ -37,6 +39,7 @@ if ((api.pathname !== '/' && api.pathname !== '') || api.search || api.hash || a
 const origin = api.origin;
 const showAdmin = process.env.TOMATO_SHOW_ADMIN_DEMO === 'true';
 
+await buildApp();
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'assets'), join(out, 'assets'), { recursive: true });
@@ -50,7 +53,8 @@ const csp = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  // Demo food photos come from the Pexels CDN (pexels.com/license).
+  "img-src 'self' data: https://images.pexels.com",
   `connect-src 'self' ${origin}`,
   "font-src 'self'",
   "object-src 'none'",

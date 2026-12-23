@@ -1,9 +1,11 @@
 // Builds the web app (../web) into ./public for Workers Static Assets.
-// Same origin as the API: API_BASE = '' and a CSP that allows only 'self'.
+// Same origin as the API: API_BASE = '' and a CSP that allows 'self' plus the
+// Razorpay Checkout and food-photo hosts the storefront needs.
 // Also copies Swagger UI (from swagger-ui-dist) to /swagger for /docs.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildApp } from '../../web/build-app.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -11,6 +13,7 @@ const web = join(root, '..', 'web');
 const out = join(root, 'public');
 const showAdmin = process.env.TOMATO_SHOW_ADMIN_DEMO === 'true';
 
+await buildApp();
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 cpSync(join(web, 'assets'), join(out, 'assets'), { recursive: true });
@@ -36,12 +39,16 @@ writeFileSync(
   "window.ui = SwaggerUIBundle({ url: '/openapi.json', dom_id: '#swagger-ui', deepLinking: true, persistAuthorization: true });\n",
 );
 
+// Razorpay Checkout (test mode) loads its script from checkout.razorpay.com and
+// opens its payment frame from api.razorpay.com; it styles that frame inline.
+// Food photos come from the Pexels CDN. Nothing else is allowed.
 const csp = [
   "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'self'",
+  "script-src 'self' https://checkout.razorpay.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https://images.pexels.com",
+  "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com",
+  'frame-src https://api.razorpay.com https://checkout.razorpay.com',
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -55,7 +62,7 @@ writeFileSync(
     '/*',
     `  Content-Security-Policy: ${csp}`,
     '  X-Content-Type-Options: nosniff',
-    '  Referrer-Policy: no-referrer',
+    '  Referrer-Policy: strict-origin-when-cross-origin',
     '  X-Frame-Options: DENY',
     '/',
     '  Cache-Control: no-cache',

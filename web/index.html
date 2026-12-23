@@ -2,18 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Tomato Live</title>
-    <meta name="description" content="Order food and follow your rider live." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>TOMATO — Good food. Delivered fresh.</title>
+    <meta
+      name="description"
+      content="Order from the best restaurants near you and follow your rider live. Good food. Delivered fresh."
+    />
+    <meta name="theme-color" content="#E5432F" />
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="preconnect" href="https://images.pexels.com" crossorigin />
+    <link rel="stylesheet" href="/assets/app.css" />
     <script type="module" src="/assets/app.js"></script>
   </head>
   <body>
-    <div id="app" aria-live="polite">
-      <div class="boot">Loading Tomato Live…</div>
+    <div id="app">
+      <div class="boot" role="status"><span class="boot-logo" aria-hidden="true"></span>Loading TOMATO…</div>
     </div>
-    <div id="toasts" role="status" aria-live="polite"></div>
-    <noscript>Tomato Live needs JavaScript enabled.</noscript>
+    <noscript>TOMATO needs JavaScript enabled.</noscript>
   </body>
 </html>

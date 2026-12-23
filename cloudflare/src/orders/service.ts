@@ -109,6 +109,15 @@ export const ordersService = {
     ctx: AuthContext,
     input: CreateOrderInput,
     key: string,
+    /**
+     * Internal use by the storefront checkout (src/catalog/checkout.ts): server-side
+     * pricing that may include a discount (total below the sum of lines) and extra
+     * statements written in the same batch. POST /api/orders never passes this.
+     */
+    internal?: {
+      priced: { total: number; items: { name: string; unitPrice: number; quantity: number }[] };
+      extraStmts: (orderId: string, now: number) => D1PreparedStatement[];
+    },
   ): Promise<{ order: OrderJson; replayed: boolean; statusCode: number }> {
     if (ctx.role !== 'customer' || !ctx.actorId)
       throw AppError.forbidden('Only customers can place orders', 'FORBIDDEN_ROLE');
@@ -125,7 +134,7 @@ export const ordersService = {
     const earlier = await replay();
     if (earlier) return earlier;
 
-    const priced = priceOrder(input, conf.defaultItemPrice);
+    const priced = internal?.priced ?? priceOrder(input, conf.defaultItemPrice);
     const [restaurant, customer] = await Promise.all([
       db
         .prepare('SELECT id, is_open FROM restaurants WHERE id = ?')
@@ -191,6 +200,7 @@ export const ordersService = {
           'INSERT INTO idempotency_records (id, customer_id, key, request_hash, order_id, response_code, created_at) VALUES (?, ?, ?, ?, ?, 201, ?)',
         )
         .bind(uuid(), customerId, key, fingerprint, orderId, now),
+      ...(internal ? internal.extraStmts(orderId, now) : []),
     ];
     try {
       await db.batch(stmts);

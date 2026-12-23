@@ -1,0 +1,1958 @@
+{
+  "_note": "Demo catalogue for the TOMATO storefront. Restaurants, menus, ratings and prices are sample data. Photos: Pexels (free to use, https://www.pexels.com/license/).",
+  "photos": {
+    "margherita": 2147491,
+    "pepperoni": 4109111,
+    "pizza_veg": 315755,
+    "pizza_wood": 1146760,
+    "pizza_bbq": 825661,
+    "pizza_slices": 6223227,
+    "burger_classic": 1639557,
+    "burger_stack": 1633578,
+    "burger_tall": 1199957,
+    "burger_fries": 2983101,
+    "burger_egg": 1251198,
+    "biryani_handi": 7394819,
+    "biryani_bowl": 12737656,
+    "chicken_rice": 6260921,
+    "veg_pulao": 3926133,
+    "curry_naan": 2474661,
+    "butter_chicken": 7625056,
+    "tandoori_platter": 958545,
+    "thali": 5835353,
+    "pav_bhaji": 5410400,
+    "samosa": 4449068,
+    "fried_chicken": 2338407,
+    "chicken_roast": 2232433,
+    "dosa": 5560763,
+    "rice_curry": 674574,
+    "noodle_soup": 699953,
+    "stirfry": 3026808,
+    "chilli_chicken": 7353380,
+    "hakka": 2347311,
+    "noodles": 5848496,
+    "spicy_soup": 1907244,
+    "clear_soup": 3559899,
+    "dumplings": 7363671,
+    "dumpling_soup": 5409015,
+    "bao": 2089712,
+    "wrap": 2955819,
+    "tacos": 4958641,
+    "cheesecake": 1126359,
+    "cupcake": 1028714,
+    "choc_cake": 291528,
+    "fruit_cake": 1291712,
+    "smoothie": 103566,
+    "iced_tea": 2789328,
+    "coffee": 312418,
+    "latte": 3020919,
+    "shake": 3727250,
+    "healthy_bowl": 1640777,
+    "salad": 2097090,
+    "smoothie_bowl": 1099680,
+    "pasta": 1279330,
+    "penne": 5419336,
+    "prawn_pasta": 4518843,
+    "veg_spaghetti": 2092906,
+    "fettuccine": 11220209,
+    "platter": 1813504,
+    "schnitzel": 1352270,
+    "roast_chicken": 6210747
+  },
+  "categories": [
+    {
+      "slug": "pizza",
+      "name": "Pizza",
+      "photo": "margherita"
+    },
+    {
+      "slug": "burgers",
+      "name": "Burgers",
+      "photo": "burger_classic"
+    },
+    {
+      "slug": "biryani",
+      "name": "Biryani",
+      "photo": "biryani_handi"
+    },
+    {
+      "slug": "north-indian",
+      "name": "North Indian",
+      "photo": "butter_chicken"
+    },
+    {
+      "slug": "south-indian",
+      "name": "South Indian",
+      "photo": "dosa"
+    },
+    {
+      "slug": "chinese",
+      "name": "Chinese",
+      "photo": "hakka"
+    },
+    {
+      "slug": "momos",
+      "name": "Momos",
+      "photo": "dumplings"
+    },
+    {
+      "slug": "rolls",
+      "name": "Rolls",
+      "photo": "wrap"
+    },
+    {
+      "slug": "desserts",
+      "name": "Desserts",
+      "photo": "cheesecake"
+    },
+    {
+      "slug": "cakes",
+      "name": "Cakes",
+      "photo": "choc_cake"
+    },
+    {
+      "slug": "beverages",
+      "name": "Beverages",
+      "photo": "iced_tea"
+    },
+    {
+      "slug": "healthy",
+      "name": "Healthy",
+      "photo": "healthy_bowl"
+    },
+    {
+      "slug": "pasta",
+      "name": "Pasta",
+      "photo": "pasta"
+    }
+  ],
+  "coupons": [
+    {
+      "code": "TOMATO50",
+      "title": "50% off up to ₹100",
+      "description": "On orders above ₹199",
+      "type": "percent",
+      "value": 50,
+      "max_discount": 100,
+      "min_subtotal": 199
+    },
+    {
+      "code": "FLAT120",
+      "title": "Flat ₹120 off",
+      "description": "On orders above ₹599",
+      "type": "flat",
+      "value": 120,
+      "min_subtotal": 599
+    },
+    {
+      "code": "FREEDEL",
+      "title": "Free delivery",
+      "description": "On orders above ₹299",
+      "type": "delivery",
+      "value": 0,
+      "min_subtotal": 299
+    }
+  ],
+  "tax_rate_percent": 5,
+  "customizations": {
+    "pizza": [
+      {
+        "id": "size",
+        "name": "Size",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "regular",
+            "name": "Regular (7\")",
+            "price": 0
+          },
+          {
+            "id": "medium",
+            "name": "Medium (10\")",
+            "price": 150
+          },
+          {
+            "id": "large",
+            "name": "Large (13\")",
+            "price": 290
+          }
+        ]
+      },
+      {
+        "id": "crust",
+        "name": "Crust",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "classic",
+            "name": "Classic hand-tossed",
+            "price": 0
+          },
+          {
+            "id": "thin",
+            "name": "Thin crust",
+            "price": 0
+          },
+          {
+            "id": "burst",
+            "name": "Cheese burst",
+            "price": 99
+          }
+        ]
+      },
+      {
+        "id": "toppings",
+        "name": "Extra toppings",
+        "type": "multi",
+        "max": 4,
+        "choices": [
+          {
+            "id": "cheese",
+            "name": "Extra cheese",
+            "price": 60
+          },
+          {
+            "id": "olives",
+            "name": "Black olives",
+            "price": 40
+          },
+          {
+            "id": "jalapeno",
+            "name": "Jalapeños",
+            "price": 40
+          },
+          {
+            "id": "mushroom",
+            "name": "Mushrooms",
+            "price": 50
+          }
+        ]
+      }
+    ],
+    "burger": [
+      {
+        "id": "addons",
+        "name": "Add-ons",
+        "type": "multi",
+        "max": 3,
+        "choices": [
+          {
+            "id": "cheese",
+            "name": "Cheese slice",
+            "price": 30
+          },
+          {
+            "id": "patty",
+            "name": "Extra patty",
+            "price": 90
+          },
+          {
+            "id": "fries",
+            "name": "Side of fries",
+            "price": 70
+          }
+        ]
+      }
+    ],
+    "biryani": [
+      {
+        "id": "portion",
+        "name": "Portion",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "half",
+            "name": "Half (serves 1)",
+            "price": 0
+          },
+          {
+            "id": "full",
+            "name": "Full (serves 2)",
+            "price": 140
+          }
+        ]
+      },
+      {
+        "id": "sides",
+        "name": "Sides",
+        "type": "multi",
+        "max": 2,
+        "choices": [
+          {
+            "id": "raita",
+            "name": "Boondi raita",
+            "price": 40
+          },
+          {
+            "id": "salan",
+            "name": "Mirchi ka salan",
+            "price": 50
+          }
+        ]
+      }
+    ],
+    "curry": [
+      {
+        "id": "spice",
+        "name": "Spice level",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "mild",
+            "name": "Mild",
+            "price": 0
+          },
+          {
+            "id": "medium",
+            "name": "Medium",
+            "price": 0
+          },
+          {
+            "id": "spicy",
+            "name": "Spicy",
+            "price": 0
+          }
+        ]
+      },
+      {
+        "id": "bread",
+        "name": "Add bread",
+        "type": "multi",
+        "max": 2,
+        "choices": [
+          {
+            "id": "butter_naan",
+            "name": "Butter naan",
+            "price": 55
+          },
+          {
+            "id": "garlic_naan",
+            "name": "Garlic naan",
+            "price": 65
+          }
+        ]
+      }
+    ],
+    "momos": [
+      {
+        "id": "style",
+        "name": "Style",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "steamed",
+            "name": "Steamed",
+            "price": 0
+          },
+          {
+            "id": "fried",
+            "name": "Fried",
+            "price": 20
+          },
+          {
+            "id": "tandoori",
+            "name": "Tandoori",
+            "price": 40
+          }
+        ]
+      },
+      {
+        "id": "pieces",
+        "name": "Pieces",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "6",
+            "name": "6 pieces",
+            "price": 0
+          },
+          {
+            "id": "10",
+            "name": "10 pieces",
+            "price": 60
+          }
+        ]
+      }
+    ],
+    "drink": [
+      {
+        "id": "size",
+        "name": "Size",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "regular",
+            "name": "Regular",
+            "price": 0
+          },
+          {
+            "id": "large",
+            "name": "Large",
+            "price": 40
+          }
+        ]
+      },
+      {
+        "id": "sugar",
+        "name": "Sweetness",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "regular",
+            "name": "Regular",
+            "price": 0
+          },
+          {
+            "id": "less",
+            "name": "Less sugar",
+            "price": 0
+          },
+          {
+            "id": "none",
+            "name": "No sugar",
+            "price": 0
+          }
+        ]
+      }
+    ],
+    "cake": [
+      {
+        "id": "weight",
+        "name": "Weight",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "half",
+            "name": "Half kg",
+            "price": 0
+          },
+          {
+            "id": "one",
+            "name": "1 kg",
+            "price": 450
+          }
+        ]
+      },
+      {
+        "id": "extras",
+        "name": "Extras",
+        "type": "multi",
+        "max": 2,
+        "choices": [
+          {
+            "id": "candles",
+            "name": "Candles",
+            "price": 20
+          },
+          {
+            "id": "message",
+            "name": "Message on cake",
+            "price": 0
+          }
+        ]
+      }
+    ],
+    "bowl": [
+      {
+        "id": "protein",
+        "name": "Protein",
+        "type": "single",
+        "required": true,
+        "choices": [
+          {
+            "id": "paneer",
+            "name": "Paneer",
+            "price": 0
+          },
+          {
+            "id": "tofu",
+            "name": "Tofu",
+            "price": 0
+          },
+          {
+            "id": "chicken",
+            "name": "Grilled chicken",
+            "price": 60
+          }
+        ]
+      },
+      {
+        "id": "extras",
+        "name": "Extras",
+        "type": "multi",
+        "max": 2,
+        "choices": [
+          {
+            "id": "avocado",
+            "name": "Avocado",
+            "price": 80
+          },
+          {
+            "id": "hummus",
+            "name": "Hummus",
+            "price": 40
+          }
+        ]
+      }
+    ],
+    "roll": [
+      {
+        "id": "extras",
+        "name": "Extras",
+        "type": "multi",
+        "max": 2,
+        "choices": [
+          {
+            "id": "egg",
+            "name": "Double egg",
+            "price": 25
+          },
+          {
+            "id": "cheese",
+            "name": "Cheese",
+            "price": 30
+          }
+        ]
+      }
+    ]
+  },
+  "restaurants": [
+    {
+      "email": "restaurant1@tomato.local",
+      "slug": "spice-route",
+      "name": "Spice Route",
+      "address": "Connaught Place, New Delhi",
+      "lat": 28.6355,
+      "lng": 77.2197,
+      "prep_minutes": 18,
+      "cuisines": ["North Indian", "Biryani", "Mughlai"],
+      "categories": ["north-indian", "biryani"],
+      "rating": 4.5,
+      "rating_count": 3820,
+      "cost_for_two": 600,
+      "delivery_fee": 35,
+      "photo": "butter_chicken",
+      "offer": "50% off up to ₹100 · code TOMATO50",
+      "veg_only": false,
+      "featured": true,
+      "items": [
+        {
+          "section": "Recommended",
+          "category": "north-indian",
+          "name": "Butter Chicken",
+          "description": "Tandoori chicken simmered in a silky tomato, butter and cashew gravy.",
+          "price": 349,
+          "veg": false,
+          "photo": "butter_chicken",
+          "rating": 4.7,
+          "rating_count": 773,
+          "bestseller": true,
+          "customization": "curry",
+          "slug": "butter-chicken"
+        },
+        {
+          "section": "Recommended",
+          "category": "biryani",
+          "name": "Chicken Dum Biryani",
+          "description": "Long-grain basmati and marinated chicken, slow-cooked in a sealed handi.",
+          "price": 319,
+          "veg": false,
+          "photo": "biryani_handi",
+          "rating": 4.6,
+          "rating_count": 722,
+          "bestseller": true,
+          "customization": "biryani",
+          "slug": "chicken-dum-biryani"
+        },
+        {
+          "section": "Curries",
+          "category": "north-indian",
+          "name": "Dal Makhani",
+          "description": "Black lentils cooked overnight with butter and cream.",
+          "price": 239,
+          "veg": true,
+          "photo": "curry_naan",
+          "rating": 4.5,
+          "rating_count": 586,
+          "bestseller": false,
+          "customization": "curry",
+          "slug": "dal-makhani"
+        },
+        {
+          "section": "Curries",
+          "category": "north-indian",
+          "name": "Kadai Paneer",
+          "description": "Cottage cheese with peppers and freshly ground kadai masala.",
+          "price": 279,
+          "veg": true,
+          "photo": "rice_curry",
+          "rating": 4.4,
+          "rating_count": 654,
+          "bestseller": false,
+          "customization": "curry",
+          "slug": "kadai-paneer"
+        },
+        {
+          "section": "Starters",
+          "category": "north-indian",
+          "name": "Tandoori Platter",
+          "description": "Chicken tikka, malai tikka and seekh kebab with mint chutney.",
+          "price": 449,
+          "veg": false,
+          "photo": "tandoori_platter",
+          "rating": 4.6,
+          "rating_count": 943,
+          "bestseller": true,
+          "customization": null,
+          "slug": "tandoori-platter"
+        },
+        {
+          "section": "Starters",
+          "category": "north-indian",
+          "name": "Punjabi Samosa (2 pcs)",
+          "description": "Crisp pastry with spiced potato and peas, tamarind chutney.",
+          "price": 89,
+          "veg": true,
+          "photo": "samosa",
+          "rating": 4.3,
+          "rating_count": 331,
+          "bestseller": false,
+          "customization": null,
+          "slug": "punjabi-samosa-2-pcs"
+        },
+        {
+          "section": "Meals",
+          "category": "north-indian",
+          "name": "Royal Veg Thali",
+          "description": "Dal, paneer, seasonal sabzi, rice, two rotis, raita and dessert.",
+          "price": 329,
+          "veg": true,
+          "photo": "thali",
+          "rating": 4.5,
+          "rating_count": 739,
+          "bestseller": false,
+          "customization": null,
+          "slug": "royal-veg-thali"
+        },
+        {
+          "section": "Beverages",
+          "category": "beverages",
+          "name": "Masala Iced Tea",
+          "description": "House-brewed tea with lemon, mint and a hint of chaat masala.",
+          "price": 99,
+          "veg": true,
+          "photo": "iced_tea",
+          "rating": 4.2,
+          "rating_count": 348,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "masala-iced-tea"
+        }
+      ]
+    },
+    {
+      "email": "restaurant2@tomato.local",
+      "slug": "tandoor-nights",
+      "name": "Tandoor Nights",
+      "address": "Janpath, New Delhi",
+      "lat": 28.6255,
+      "lng": 77.2187,
+      "prep_minutes": 22,
+      "cuisines": ["North Indian", "Rolls", "Kebabs"],
+      "categories": ["north-indian", "rolls"],
+      "rating": 4.3,
+      "rating_count": 2140,
+      "cost_for_two": 700,
+      "delivery_fee": 40,
+      "photo": "tandoori_platter",
+      "offer": "Flat ₹120 off above ₹599 · code FLAT120",
+      "veg_only": false,
+      "featured": false,
+      "items": [
+        {
+          "section": "Kebabs",
+          "category": "north-indian",
+          "name": "Chicken Tikka",
+          "description": "Boneless chicken marinated in yoghurt and spices, charred in the tandoor.",
+          "price": 329,
+          "veg": false,
+          "photo": "chicken_roast",
+          "rating": 4.5,
+          "rating_count": 739,
+          "bestseller": true,
+          "customization": null,
+          "slug": "chicken-tikka"
+        },
+        {
+          "section": "Kebabs",
+          "category": "north-indian",
+          "name": "Tandoori Chicken (Half)",
+          "description": "Classic bone-in tandoori chicken with onion rings and lemon.",
+          "price": 299,
+          "veg": false,
+          "photo": "fried_chicken",
+          "rating": 4.4,
+          "rating_count": 688,
+          "bestseller": true,
+          "customization": null,
+          "slug": "tandoori-chicken-half"
+        },
+        {
+          "section": "Rolls",
+          "category": "rolls",
+          "name": "Chicken Kathi Roll",
+          "description": "Flaky paratha rolled with chicken tikka, onions and green chutney.",
+          "price": 179,
+          "veg": false,
+          "photo": "wrap",
+          "rating": 4.5,
+          "rating_count": 484,
+          "bestseller": true,
+          "customization": "roll",
+          "slug": "chicken-kathi-roll"
+        },
+        {
+          "section": "Rolls",
+          "category": "rolls",
+          "name": "Paneer Tikka Roll",
+          "description": "Smoky paneer tikka, pickled onions and mint mayo in a paratha.",
+          "price": 159,
+          "veg": true,
+          "photo": "tacos",
+          "rating": 4.3,
+          "rating_count": 450,
+          "bestseller": false,
+          "customization": "roll",
+          "slug": "paneer-tikka-roll"
+        },
+        {
+          "section": "Mains",
+          "category": "north-indian",
+          "name": "Mutton Rogan Josh",
+          "description": "Kashmiri-style slow-cooked mutton in a rich, aromatic gravy.",
+          "price": 429,
+          "veg": false,
+          "photo": "curry_naan",
+          "rating": 4.6,
+          "rating_count": 909,
+          "bestseller": false,
+          "customization": "curry",
+          "slug": "mutton-rogan-josh"
+        },
+        {
+          "section": "Mains",
+          "category": "north-indian",
+          "name": "Paneer Butter Masala",
+          "description": "Soft paneer in a mildly sweet tomato and butter gravy.",
+          "price": 289,
+          "veg": true,
+          "photo": "butter_chicken",
+          "rating": 4.4,
+          "rating_count": 671,
+          "bestseller": false,
+          "customization": "curry",
+          "slug": "paneer-butter-masala"
+        },
+        {
+          "section": "Mains",
+          "category": "north-indian",
+          "name": "Whole Roast Chicken",
+          "description": "Herb-roasted whole chicken with roasted vegetables. Serves 2–3.",
+          "price": 599,
+          "veg": false,
+          "photo": "roast_chicken",
+          "rating": 4.5,
+          "rating_count": 298,
+          "bestseller": false,
+          "customization": null,
+          "slug": "whole-roast-chicken"
+        },
+        {
+          "section": "Beverages",
+          "category": "beverages",
+          "name": "Sweet Lassi",
+          "description": "Thick churned yoghurt with a touch of cardamom.",
+          "price": 89,
+          "veg": true,
+          "photo": "shake",
+          "rating": 4.4,
+          "rating_count": 331,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "sweet-lassi"
+        }
+      ]
+    },
+    {
+      "email": "restaurant3@tomato.local",
+      "slug": "green-bowl",
+      "name": "Green Bowl",
+      "address": "Barakhamba Road, New Delhi",
+      "lat": 28.633499999999998,
+      "lng": 77.2257,
+      "prep_minutes": 12,
+      "cuisines": ["Healthy", "Salads", "Juices"],
+      "categories": ["healthy", "beverages"],
+      "rating": 4.6,
+      "rating_count": 1610,
+      "cost_for_two": 500,
+      "delivery_fee": 25,
+      "photo": "healthy_bowl",
+      "offer": "Free delivery above ₹299 · code FREEDEL",
+      "veg_only": true,
+      "featured": true,
+      "items": [
+        {
+          "section": "Bowls",
+          "category": "healthy",
+          "name": "Protein Power Bowl",
+          "description": "Quinoa, roasted veggies, chickpeas and tahini dressing.",
+          "price": 299,
+          "veg": true,
+          "photo": "healthy_bowl",
+          "rating": 4.7,
+          "rating_count": 688,
+          "bestseller": true,
+          "customization": "bowl",
+          "slug": "protein-power-bowl"
+        },
+        {
+          "section": "Bowls",
+          "category": "healthy",
+          "name": "Mediterranean Buddha Bowl",
+          "description": "Brown rice, falafel crumble, cucumber, olives and hummus.",
+          "price": 319,
+          "veg": true,
+          "photo": "stirfry",
+          "rating": 4.5,
+          "rating_count": 722,
+          "bestseller": false,
+          "customization": "bowl",
+          "slug": "mediterranean-buddha-bowl"
+        },
+        {
+          "section": "Salads",
+          "category": "healthy",
+          "name": "Caesar Crunch Salad",
+          "description": "Romaine, parmesan, croutons and a light yoghurt Caesar dressing.",
+          "price": 249,
+          "veg": true,
+          "photo": "salad",
+          "rating": 4.4,
+          "rating_count": 603,
+          "bestseller": true,
+          "customization": null,
+          "slug": "caesar-crunch-salad"
+        },
+        {
+          "section": "Salads",
+          "category": "healthy",
+          "name": "Acai Smoothie Bowl",
+          "description": "Acai, banana and berries topped with granola and seeds.",
+          "price": 279,
+          "veg": true,
+          "photo": "smoothie_bowl",
+          "rating": 4.6,
+          "rating_count": 654,
+          "bestseller": true,
+          "customization": null,
+          "slug": "acai-smoothie-bowl"
+        },
+        {
+          "section": "Juices & Smoothies",
+          "category": "beverages",
+          "name": "Strawberry Banana Smoothie",
+          "description": "Fresh strawberries, banana and Greek yoghurt.",
+          "price": 169,
+          "veg": true,
+          "photo": "smoothie",
+          "rating": 4.5,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "strawberry-banana-smoothie"
+        },
+        {
+          "section": "Juices & Smoothies",
+          "category": "beverages",
+          "name": "Cold Brew Coffee",
+          "description": "Slow-steeped for 18 hours, smooth and low in acidity.",
+          "price": 149,
+          "veg": true,
+          "photo": "coffee",
+          "rating": 4.4,
+          "rating_count": 433,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "cold-brew-coffee"
+        },
+        {
+          "section": "Soups",
+          "category": "healthy",
+          "name": "Clear Vegetable Soup",
+          "description": "Light broth with seasonal vegetables and herbs.",
+          "price": 159,
+          "veg": true,
+          "photo": "clear_soup",
+          "rating": 4.2,
+          "rating_count": 450,
+          "bestseller": false,
+          "customization": null,
+          "slug": "clear-vegetable-soup"
+        }
+      ]
+    },
+    {
+      "email": "restaurant4@tomato.local",
+      "slug": "pasta-piazza",
+      "name": "Pasta Piazza",
+      "address": "Mandi House, New Delhi",
+      "lat": 28.6285,
+      "lng": 77.2287,
+      "prep_minutes": 15,
+      "cuisines": ["Italian", "Pizza", "Pasta"],
+      "categories": ["pizza", "pasta"],
+      "rating": 4.4,
+      "rating_count": 2950,
+      "cost_for_two": 800,
+      "delivery_fee": 40,
+      "photo": "pizza_wood",
+      "offer": "50% off up to ₹100 · code TOMATO50",
+      "veg_only": false,
+      "featured": true,
+      "items": [
+        {
+          "section": "Wood-fired Pizza",
+          "category": "pizza",
+          "name": "Margherita",
+          "description": "San Marzano tomato, fior di latte and fresh basil.",
+          "price": 299,
+          "veg": true,
+          "photo": "margherita",
+          "rating": 4.6,
+          "rating_count": 688,
+          "bestseller": true,
+          "customization": "pizza",
+          "slug": "margherita"
+        },
+        {
+          "section": "Wood-fired Pizza",
+          "category": "pizza",
+          "name": "Prosciutto & Rocket",
+          "description": "Mozzarella, cured ham, rocket and shaved parmesan.",
+          "price": 499,
+          "veg": false,
+          "photo": "pizza_wood",
+          "rating": 4.5,
+          "rating_count": 128,
+          "bestseller": false,
+          "customization": "pizza",
+          "slug": "prosciutto-rocket"
+        },
+        {
+          "section": "Wood-fired Pizza",
+          "category": "pizza",
+          "name": "Pepperoni Classic",
+          "description": "Spicy pepperoni, mozzarella and oregano.",
+          "price": 449,
+          "veg": false,
+          "photo": "pepperoni",
+          "rating": 4.7,
+          "rating_count": 943,
+          "bestseller": true,
+          "customization": "pizza",
+          "slug": "pepperoni-classic"
+        },
+        {
+          "section": "Pasta",
+          "category": "pasta",
+          "name": "Spaghetti Primavera",
+          "description": "Spaghetti with seasonal vegetables, garlic and olive oil.",
+          "price": 339,
+          "veg": true,
+          "photo": "veg_spaghetti",
+          "rating": 4.3,
+          "rating_count": 756,
+          "bestseller": false,
+          "customization": null,
+          "slug": "spaghetti-primavera"
+        },
+        {
+          "section": "Pasta",
+          "category": "pasta",
+          "name": "Penne Arrabbiata",
+          "description": "Penne in a fiery tomato sauce with garlic and chilli.",
+          "price": 319,
+          "veg": true,
+          "photo": "penne",
+          "rating": 4.4,
+          "rating_count": 722,
+          "bestseller": true,
+          "customization": null,
+          "slug": "penne-arrabbiata"
+        },
+        {
+          "section": "Pasta",
+          "category": "pasta",
+          "name": "Prawn Linguine",
+          "description": "Linguine with prawns, cherry tomatoes and chilli.",
+          "price": 489,
+          "veg": false,
+          "photo": "prawn_pasta",
+          "rating": 4.5,
+          "rating_count": 111,
+          "bestseller": false,
+          "customization": null,
+          "slug": "prawn-linguine"
+        },
+        {
+          "section": "Pasta",
+          "category": "pasta",
+          "name": "Fettuccine Alfredo",
+          "description": "Fettuccine in a creamy parmesan sauce.",
+          "price": 369,
+          "veg": true,
+          "photo": "fettuccine",
+          "rating": 4.4,
+          "rating_count": 807,
+          "bestseller": false,
+          "customization": null,
+          "slug": "fettuccine-alfredo"
+        },
+        {
+          "section": "Desserts",
+          "category": "desserts",
+          "name": "New York Cheesecake",
+          "description": "Baked cheesecake with a berry compote.",
+          "price": 229,
+          "veg": true,
+          "photo": "cheesecake",
+          "rating": 4.6,
+          "rating_count": 569,
+          "bestseller": true,
+          "customization": null,
+          "slug": "new-york-cheesecake"
+        }
+      ]
+    },
+    {
+      "email": "restaurant5@tomato.local",
+      "slug": "chai-and-chaat",
+      "name": "Chai & Chaat",
+      "address": "Gole Market, New Delhi",
+      "lat": 28.639499999999998,
+      "lng": 77.2067,
+      "prep_minutes": 10,
+      "cuisines": ["Street Food", "Beverages", "Snacks"],
+      "categories": ["beverages", "north-indian"],
+      "rating": 4.2,
+      "rating_count": 4410,
+      "cost_for_two": 300,
+      "delivery_fee": 20,
+      "photo": "pav_bhaji",
+      "offer": "Free delivery above ₹299 · code FREEDEL",
+      "veg_only": true,
+      "featured": false,
+      "items": [
+        {
+          "section": "Street Food",
+          "category": "north-indian",
+          "name": "Mumbai Pav Bhaji",
+          "description": "Buttery mashed vegetable bhaji with toasted pav and onions.",
+          "price": 169,
+          "veg": true,
+          "photo": "pav_bhaji",
+          "rating": 4.5,
+          "rating_count": 467,
+          "bestseller": true,
+          "customization": null,
+          "slug": "mumbai-pav-bhaji"
+        },
+        {
+          "section": "Street Food",
+          "category": "north-indian",
+          "name": "Samosa Chaat",
+          "description": "Crushed samosas with chole, yoghurt and chutneys.",
+          "price": 129,
+          "veg": true,
+          "photo": "samosa",
+          "rating": 4.4,
+          "rating_count": 399,
+          "bestseller": true,
+          "customization": null,
+          "slug": "samosa-chaat"
+        },
+        {
+          "section": "Street Food",
+          "category": "rolls",
+          "name": "Veg Frankie",
+          "description": "Spiced potato and veggies in a soft roti with tangy masala.",
+          "price": 119,
+          "veg": true,
+          "photo": "wrap",
+          "rating": 4.1,
+          "rating_count": 382,
+          "bestseller": false,
+          "customization": "roll",
+          "slug": "veg-frankie"
+        },
+        {
+          "section": "Chai & Coffee",
+          "category": "beverages",
+          "name": "Cutting Masala Chai",
+          "description": "Strong ginger-cardamom chai.",
+          "price": 49,
+          "veg": true,
+          "photo": "latte",
+          "rating": 4.6,
+          "rating_count": 263,
+          "bestseller": true,
+          "customization": "drink",
+          "slug": "cutting-masala-chai"
+        },
+        {
+          "section": "Chai & Coffee",
+          "category": "beverages",
+          "name": "Cafe Latte",
+          "description": "Espresso with steamed milk and latte art.",
+          "price": 139,
+          "veg": true,
+          "photo": "coffee",
+          "rating": 4.3,
+          "rating_count": 416,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "cafe-latte"
+        },
+        {
+          "section": "Coolers",
+          "category": "beverages",
+          "name": "Chocolate Oreo Shake",
+          "description": "Thick chocolate shake blended with cookies.",
+          "price": 159,
+          "veg": true,
+          "photo": "shake",
+          "rating": 4.5,
+          "rating_count": 450,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "chocolate-oreo-shake"
+        },
+        {
+          "section": "Coolers",
+          "category": "beverages",
+          "name": "Lemon Mint Iced Tea",
+          "description": "Freshly brewed iced tea with lemon and mint.",
+          "price": 99,
+          "veg": true,
+          "photo": "iced_tea",
+          "rating": 4.2,
+          "rating_count": 348,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "lemon-mint-iced-tea"
+        }
+      ]
+    },
+    {
+      "email": "restaurant6@tomato.local",
+      "slug": "dragon-wok",
+      "name": "Dragon Wok",
+      "address": "Rajiv Chowk, New Delhi",
+      "lat": 28.6225,
+      "lng": 77.2107,
+      "prep_minutes": 20,
+      "cuisines": ["Chinese", "Asian", "Momos"],
+      "categories": ["chinese", "momos"],
+      "rating": 4.3,
+      "rating_count": 2780,
+      "cost_for_two": 550,
+      "delivery_fee": 30,
+      "photo": "chilli_chicken",
+      "offer": "Flat ₹120 off above ₹599 · code FLAT120",
+      "veg_only": false,
+      "featured": false,
+      "items": [
+        {
+          "section": "Starters",
+          "category": "chinese",
+          "name": "Chilli Chicken (Dry)",
+          "description": "Crispy chicken tossed with peppers, onion and soy chilli.",
+          "price": 289,
+          "veg": false,
+          "photo": "chilli_chicken",
+          "rating": 4.5,
+          "rating_count": 671,
+          "bestseller": true,
+          "customization": null,
+          "slug": "chilli-chicken-dry"
+        },
+        {
+          "section": "Starters",
+          "category": "momos",
+          "name": "Chicken Momos",
+          "description": "Juicy chicken dumplings with fiery red chutney.",
+          "price": 179,
+          "veg": false,
+          "photo": "dumplings",
+          "rating": 4.4,
+          "rating_count": 484,
+          "bestseller": true,
+          "customization": "momos",
+          "slug": "chicken-momos"
+        },
+        {
+          "section": "Noodles & Rice",
+          "category": "chinese",
+          "name": "Veg Hakka Noodles",
+          "description": "Wok-tossed noodles with cabbage, carrot and spring onion.",
+          "price": 199,
+          "veg": true,
+          "photo": "hakka",
+          "rating": 4.3,
+          "rating_count": 518,
+          "bestseller": true,
+          "customization": null,
+          "slug": "veg-hakka-noodles"
+        },
+        {
+          "section": "Noodles & Rice",
+          "category": "chinese",
+          "name": "Chicken Chow Mein",
+          "description": "Stir-fried noodles with chicken and vegetables.",
+          "price": 229,
+          "veg": false,
+          "photo": "noodles",
+          "rating": 4.3,
+          "rating_count": 569,
+          "bestseller": false,
+          "customization": null,
+          "slug": "chicken-chow-mein"
+        },
+        {
+          "section": "Noodles & Rice",
+          "category": "chinese",
+          "name": "Schezwan Stir-fry Bowl",
+          "description": "Seasonal veggies and tofu in Schezwan sauce over rice.",
+          "price": 249,
+          "veg": true,
+          "photo": "stirfry",
+          "rating": 4.2,
+          "rating_count": 603,
+          "bestseller": false,
+          "customization": null,
+          "slug": "schezwan-stir-fry-bowl"
+        },
+        {
+          "section": "Soups",
+          "category": "chinese",
+          "name": "Hot & Sour Soup",
+          "description": "Peppery, tangy soup with mushrooms and bamboo shoots.",
+          "price": 149,
+          "veg": true,
+          "photo": "spicy_soup",
+          "rating": 4.2,
+          "rating_count": 433,
+          "bestseller": false,
+          "customization": null,
+          "slug": "hot-sour-soup"
+        },
+        {
+          "section": "Soups",
+          "category": "chinese",
+          "name": "Thai Noodle Soup",
+          "description": "Rice noodles in a fragrant coconut-lemongrass broth.",
+          "price": 229,
+          "veg": false,
+          "photo": "noodle_soup",
+          "rating": 4.4,
+          "rating_count": 569,
+          "bestseller": false,
+          "customization": null,
+          "slug": "thai-noodle-soup"
+        }
+      ]
+    },
+    {
+      "email": "restaurant7@tomato.local",
+      "slug": "slice-republic",
+      "name": "Slice Republic",
+      "address": "Bengali Market, New Delhi",
+      "lat": 28.6295,
+      "lng": 77.2317,
+      "prep_minutes": 16,
+      "cuisines": ["Pizza", "Italian", "Fast Food"],
+      "categories": ["pizza"],
+      "rating": 4.4,
+      "rating_count": 5120,
+      "cost_for_two": 500,
+      "delivery_fee": 30,
+      "photo": "pepperoni",
+      "offer": "50% off up to ₹100 · code TOMATO50",
+      "veg_only": false,
+      "featured": true,
+      "items": [
+        {
+          "section": "Classic Pizzas",
+          "category": "pizza",
+          "name": "Farm Fresh Veggie",
+          "description": "Onion, capsicum, tomato, sweet corn and mozzarella.",
+          "price": 279,
+          "veg": true,
+          "photo": "pizza_veg",
+          "rating": 4.4,
+          "rating_count": 654,
+          "bestseller": true,
+          "customization": "pizza",
+          "slug": "farm-fresh-veggie"
+        },
+        {
+          "section": "Classic Pizzas",
+          "category": "pizza",
+          "name": "Double Pepperoni",
+          "description": "Loaded with pepperoni and extra mozzarella.",
+          "price": 429,
+          "veg": false,
+          "photo": "pepperoni",
+          "rating": 4.6,
+          "rating_count": 909,
+          "bestseller": true,
+          "customization": "pizza",
+          "slug": "double-pepperoni"
+        },
+        {
+          "section": "Classic Pizzas",
+          "category": "pizza",
+          "name": "BBQ Chicken Supreme",
+          "description": "Smoky BBQ chicken, red onion and peppers.",
+          "price": 449,
+          "veg": false,
+          "photo": "pizza_bbq",
+          "rating": 4.5,
+          "rating_count": 943,
+          "bestseller": false,
+          "customization": "pizza",
+          "slug": "bbq-chicken-supreme"
+        },
+        {
+          "section": "Classic Pizzas",
+          "category": "pizza",
+          "name": "Cheese Margherita",
+          "description": "Generous mozzarella on a classic tomato base.",
+          "price": 229,
+          "veg": true,
+          "photo": "margherita",
+          "rating": 4.3,
+          "rating_count": 569,
+          "bestseller": false,
+          "customization": "pizza",
+          "slug": "cheese-margherita"
+        },
+        {
+          "section": "Sides",
+          "category": "pizza",
+          "name": "Garlic Bread Slices",
+          "description": "Toasted garlic-butter bread with herbs.",
+          "price": 129,
+          "veg": true,
+          "photo": "pizza_slices",
+          "rating": 4.2,
+          "rating_count": 399,
+          "bestseller": false,
+          "customization": null,
+          "slug": "garlic-bread-slices"
+        },
+        {
+          "section": "Desserts",
+          "category": "desserts",
+          "name": "Choco Lava Cupcake",
+          "description": "Warm chocolate cupcake with a gooey centre.",
+          "price": 119,
+          "veg": true,
+          "photo": "cupcake",
+          "rating": 4.5,
+          "rating_count": 382,
+          "bestseller": false,
+          "customization": null,
+          "slug": "choco-lava-cupcake"
+        },
+        {
+          "section": "Beverages",
+          "category": "beverages",
+          "name": "Iced Peach Tea",
+          "description": "Chilled peach-flavoured black tea.",
+          "price": 89,
+          "veg": true,
+          "photo": "iced_tea",
+          "rating": 4.1,
+          "rating_count": 331,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "iced-peach-tea"
+        }
+      ]
+    },
+    {
+      "email": "restaurant8@tomato.local",
+      "slug": "burger-barn",
+      "name": "Burger Barn",
+      "address": "Khan Market, New Delhi",
+      "lat": 28.6195,
+      "lng": 77.22670000000001,
+      "prep_minutes": 14,
+      "cuisines": ["Burgers", "American", "Fast Food"],
+      "categories": ["burgers"],
+      "rating": 4.5,
+      "rating_count": 3680,
+      "cost_for_two": 450,
+      "delivery_fee": 30,
+      "photo": "burger_stack",
+      "offer": "Free delivery above ₹299 · code FREEDEL",
+      "veg_only": false,
+      "featured": true,
+      "items": [
+        {
+          "section": "Burgers",
+          "category": "burgers",
+          "name": "Classic Smash Burger",
+          "description": "Two smashed beef-style patties (plant-based), cheese, pickles.",
+          "price": 249,
+          "veg": true,
+          "photo": "burger_classic",
+          "rating": 4.6,
+          "rating_count": 603,
+          "bestseller": true,
+          "customization": "burger",
+          "slug": "classic-smash-burger"
+        },
+        {
+          "section": "Burgers",
+          "category": "burgers",
+          "name": "Crispy Chicken Burger",
+          "description": "Buttermilk fried chicken, slaw and chipotle mayo.",
+          "price": 269,
+          "veg": false,
+          "photo": "burger_stack",
+          "rating": 4.7,
+          "rating_count": 637,
+          "bestseller": true,
+          "customization": "burger",
+          "slug": "crispy-chicken-burger"
+        },
+        {
+          "section": "Burgers",
+          "category": "burgers",
+          "name": "Tower Burger",
+          "description": "Triple-stacked chicken patty with bacon-style crisps.",
+          "price": 349,
+          "veg": false,
+          "photo": "burger_tall",
+          "rating": 4.5,
+          "rating_count": 773,
+          "bestseller": false,
+          "customization": "burger",
+          "slug": "tower-burger"
+        },
+        {
+          "section": "Burgers",
+          "category": "burgers",
+          "name": "Sunny Side Burger",
+          "description": "Grilled chicken, fried egg, cheese and caramelised onions.",
+          "price": 299,
+          "veg": false,
+          "photo": "burger_egg",
+          "rating": 4.4,
+          "rating_count": 688,
+          "bestseller": false,
+          "customization": "burger",
+          "slug": "sunny-side-burger"
+        },
+        {
+          "section": "Meals",
+          "category": "burgers",
+          "name": "Burger & Fries Combo",
+          "description": "Classic veg burger with crisp fries and a dip.",
+          "price": 299,
+          "veg": true,
+          "photo": "burger_fries",
+          "rating": 4.5,
+          "rating_count": 688,
+          "bestseller": true,
+          "customization": "burger",
+          "slug": "burger-fries-combo"
+        },
+        {
+          "section": "Sides",
+          "category": "burgers",
+          "name": "Crispy Chicken Wings (6)",
+          "description": "Fried wings tossed in peri-peri seasoning.",
+          "price": 229,
+          "veg": false,
+          "photo": "fried_chicken",
+          "rating": 4.4,
+          "rating_count": 569,
+          "bestseller": false,
+          "customization": null,
+          "slug": "crispy-chicken-wings-6"
+        },
+        {
+          "section": "Shakes",
+          "category": "beverages",
+          "name": "Classic Chocolate Shake",
+          "description": "Rich chocolate shake with whipped cream.",
+          "price": 169,
+          "veg": true,
+          "photo": "shake",
+          "rating": 4.5,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "classic-chocolate-shake"
+        }
+      ]
+    },
+    {
+      "email": "restaurant9@tomato.local",
+      "slug": "biryani-darbar",
+      "name": "Biryani Darbar",
+      "address": "Daryaganj, New Delhi",
+      "lat": 28.6445,
+      "lng": 77.2227,
+      "prep_minutes": 20,
+      "cuisines": ["Biryani", "Mughlai", "Hyderabadi"],
+      "categories": ["biryani", "north-indian"],
+      "rating": 4.6,
+      "rating_count": 6890,
+      "cost_for_two": 650,
+      "delivery_fee": 35,
+      "photo": "biryani_handi",
+      "offer": "Flat ₹120 off above ₹599 · code FLAT120",
+      "veg_only": false,
+      "featured": true,
+      "items": [
+        {
+          "section": "Biryani",
+          "category": "biryani",
+          "name": "Hyderabadi Chicken Biryani",
+          "description": "Dum-cooked with saffron, fried onions and mint.",
+          "price": 329,
+          "veg": false,
+          "photo": "biryani_handi",
+          "rating": 4.7,
+          "rating_count": 739,
+          "bestseller": true,
+          "customization": "biryani",
+          "slug": "hyderabadi-chicken-biryani"
+        },
+        {
+          "section": "Biryani",
+          "category": "biryani",
+          "name": "Mutton Dum Biryani",
+          "description": "Tender mutton layered with aged basmati.",
+          "price": 419,
+          "veg": false,
+          "photo": "biryani_bowl",
+          "rating": 4.7,
+          "rating_count": 892,
+          "bestseller": true,
+          "customization": "biryani",
+          "slug": "mutton-dum-biryani"
+        },
+        {
+          "section": "Biryani",
+          "category": "biryani",
+          "name": "Veg Dum Biryani",
+          "description": "Seasonal vegetables and paneer, slow-cooked in a handi.",
+          "price": 259,
+          "veg": true,
+          "photo": "veg_pulao",
+          "rating": 4.3,
+          "rating_count": 620,
+          "bestseller": false,
+          "customization": "biryani",
+          "slug": "veg-dum-biryani"
+        },
+        {
+          "section": "Biryani",
+          "category": "biryani",
+          "name": "Chicken 65 Biryani",
+          "description": "Spicy chicken 65 layered with fragrant rice.",
+          "price": 349,
+          "veg": false,
+          "photo": "chicken_rice",
+          "rating": 4.5,
+          "rating_count": 773,
+          "bestseller": false,
+          "customization": "biryani",
+          "slug": "chicken-65-biryani"
+        },
+        {
+          "section": "Kebabs",
+          "category": "north-indian",
+          "name": "Seekh Kebab Platter",
+          "description": "Minced chicken kebabs with onion and mint chutney.",
+          "price": 299,
+          "veg": false,
+          "photo": "tandoori_platter",
+          "rating": 4.4,
+          "rating_count": 688,
+          "bestseller": false,
+          "customization": null,
+          "slug": "seekh-kebab-platter"
+        },
+        {
+          "section": "Curries",
+          "category": "north-indian",
+          "name": "Chicken Korma",
+          "description": "Mughlai korma with cashew, cream and whole spices.",
+          "price": 339,
+          "veg": false,
+          "photo": "curry_naan",
+          "rating": 4.4,
+          "rating_count": 756,
+          "bestseller": false,
+          "customization": "curry",
+          "slug": "chicken-korma"
+        },
+        {
+          "section": "Desserts",
+          "category": "desserts",
+          "name": "Shahi Fruit Cake",
+          "description": "Rich fruit cake with nuts and cream.",
+          "price": 149,
+          "veg": true,
+          "photo": "fruit_cake",
+          "rating": 4.2,
+          "rating_count": 433,
+          "bestseller": false,
+          "customization": null,
+          "slug": "shahi-fruit-cake"
+        }
+      ]
+    },
+    {
+      "email": "restaurant10@tomato.local",
+      "slug": "momo-junction",
+      "name": "Momo Junction",
+      "address": "Paharganj, New Delhi",
+      "lat": 28.6375,
+      "lng": 77.2007,
+      "prep_minutes": 12,
+      "cuisines": ["Momos", "Tibetan", "Chinese"],
+      "categories": ["momos", "chinese"],
+      "rating": 4.4,
+      "rating_count": 4230,
+      "cost_for_two": 300,
+      "delivery_fee": 20,
+      "photo": "dumplings",
+      "offer": "50% off up to ₹100 · code TOMATO50",
+      "veg_only": false,
+      "featured": false,
+      "items": [
+        {
+          "section": "Momos",
+          "category": "momos",
+          "name": "Veg Steamed Momos",
+          "description": "Cabbage, carrot and onion dumplings with spicy red chutney.",
+          "price": 129,
+          "veg": true,
+          "photo": "dumplings",
+          "rating": 4.4,
+          "rating_count": 399,
+          "bestseller": true,
+          "customization": "momos",
+          "slug": "veg-steamed-momos"
+        },
+        {
+          "section": "Momos",
+          "category": "momos",
+          "name": "Chicken Steamed Momos",
+          "description": "Juicy minced chicken dumplings.",
+          "price": 159,
+          "veg": false,
+          "photo": "dumplings",
+          "rating": 4.6,
+          "rating_count": 450,
+          "bestseller": true,
+          "customization": "momos",
+          "slug": "chicken-steamed-momos"
+        },
+        {
+          "section": "Momos",
+          "category": "momos",
+          "name": "Jhol Momos",
+          "description": "Chicken momos in a tangy, spicy sesame-tomato broth.",
+          "price": 189,
+          "veg": false,
+          "photo": "dumpling_soup",
+          "rating": 4.5,
+          "rating_count": 501,
+          "bestseller": true,
+          "customization": "momos",
+          "slug": "jhol-momos"
+        },
+        {
+          "section": "Momos",
+          "category": "momos",
+          "name": "Paneer Bao (2 pcs)",
+          "description": "Soft steamed buns stuffed with spicy paneer.",
+          "price": 169,
+          "veg": true,
+          "photo": "bao",
+          "rating": 4.3,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": null,
+          "slug": "paneer-bao-2-pcs"
+        },
+        {
+          "section": "Noodles",
+          "category": "chinese",
+          "name": "Thukpa",
+          "description": "Tibetan noodle soup with vegetables.",
+          "price": 179,
+          "veg": true,
+          "photo": "noodle_soup",
+          "rating": 4.3,
+          "rating_count": 484,
+          "bestseller": false,
+          "customization": null,
+          "slug": "thukpa"
+        },
+        {
+          "section": "Noodles",
+          "category": "chinese",
+          "name": "Chilli Garlic Noodles",
+          "description": "Spicy wok-tossed noodles with garlic.",
+          "price": 169,
+          "veg": true,
+          "photo": "noodles",
+          "rating": 4.2,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": null,
+          "slug": "chilli-garlic-noodles"
+        }
+      ]
+    },
+    {
+      "email": "restaurant11@tomato.local",
+      "slug": "sugar-and-crumb",
+      "name": "Sugar & Crumb",
+      "address": "Hauz Khas Village, New Delhi",
+      "lat": 28.6155,
+      "lng": 77.2127,
+      "prep_minutes": 15,
+      "cuisines": ["Desserts", "Bakery", "Cakes"],
+      "categories": ["desserts", "cakes"],
+      "rating": 4.7,
+      "rating_count": 2310,
+      "cost_for_two": 400,
+      "delivery_fee": 25,
+      "photo": "choc_cake",
+      "offer": "Free delivery above ₹299 · code FREEDEL",
+      "veg_only": true,
+      "featured": true,
+      "items": [
+        {
+          "section": "Cakes",
+          "category": "cakes",
+          "name": "Chocolate Truffle Cake",
+          "description": "Layers of chocolate sponge and dark chocolate ganache.",
+          "price": 549,
+          "veg": true,
+          "photo": "choc_cake",
+          "rating": 4.8,
+          "rating_count": 213,
+          "bestseller": true,
+          "customization": "cake",
+          "slug": "chocolate-truffle-cake"
+        },
+        {
+          "section": "Cakes",
+          "category": "cakes",
+          "name": "Fresh Fruit Gateau",
+          "description": "Vanilla sponge, whipped cream and seasonal fruit.",
+          "price": 599,
+          "veg": true,
+          "photo": "fruit_cake",
+          "rating": 4.6,
+          "rating_count": 298,
+          "bestseller": true,
+          "customization": "cake",
+          "slug": "fresh-fruit-gateau"
+        },
+        {
+          "section": "Cakes",
+          "category": "cakes",
+          "name": "Blueberry Cheesecake",
+          "description": "Creamy baked cheesecake with blueberry topping.",
+          "price": 649,
+          "veg": true,
+          "photo": "cheesecake",
+          "rating": 4.7,
+          "rating_count": 383,
+          "bestseller": false,
+          "customization": "cake",
+          "slug": "blueberry-cheesecake"
+        },
+        {
+          "section": "Desserts",
+          "category": "desserts",
+          "name": "Red Velvet Cupcake",
+          "description": "Moist red velvet with cream-cheese frosting.",
+          "price": 129,
+          "veg": true,
+          "photo": "cupcake",
+          "rating": 4.5,
+          "rating_count": 399,
+          "bestseller": true,
+          "customization": null,
+          "slug": "red-velvet-cupcake"
+        },
+        {
+          "section": "Desserts",
+          "category": "desserts",
+          "name": "Cheesecake Slice",
+          "description": "Classic baked cheesecake, one generous slice.",
+          "price": 219,
+          "veg": true,
+          "photo": "cheesecake",
+          "rating": 4.6,
+          "rating_count": 552,
+          "bestseller": false,
+          "customization": null,
+          "slug": "cheesecake-slice"
+        },
+        {
+          "section": "Beverages",
+          "category": "beverages",
+          "name": "Hot Chocolate",
+          "description": "Rich cocoa with steamed milk.",
+          "price": 149,
+          "veg": true,
+          "photo": "latte",
+          "rating": 4.4,
+          "rating_count": 433,
+          "bestseller": false,
+          "customization": "drink",
+          "slug": "hot-chocolate"
+        }
+      ]
+    },
+    {
+      "email": "restaurant12@tomato.local",
+      "slug": "udupi-leaf",
+      "name": "Udupi Leaf",
+      "address": "Karol Bagh, New Delhi",
+      "lat": 28.6415,
+      "lng": 77.1947,
+      "prep_minutes": 14,
+      "cuisines": ["South Indian", "Udupi", "Filter Coffee"],
+      "categories": ["south-indian", "beverages"],
+      "rating": 4.5,
+      "rating_count": 3970,
+      "cost_for_two": 350,
+      "delivery_fee": 20,
+      "photo": "dosa",
+      "offer": "50% off up to ₹100 · code TOMATO50",
+      "veg_only": true,
+      "featured": false,
+      "items": [
+        {
+          "section": "Dosa",
+          "category": "south-indian",
+          "name": "Masala Dosa",
+          "description": "Crisp rice crepe with spiced potato, sambar and chutneys.",
+          "price": 149,
+          "veg": true,
+          "photo": "dosa",
+          "rating": 4.7,
+          "rating_count": 433,
+          "bestseller": true,
+          "customization": null,
+          "slug": "masala-dosa"
+        },
+        {
+          "section": "Dosa",
+          "category": "south-indian",
+          "name": "Ghee Roast Dosa",
+          "description": "Paper-thin dosa roasted in ghee.",
+          "price": 169,
+          "veg": true,
+          "photo": "dosa",
+          "rating": 4.6,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": null,
+          "slug": "ghee-roast-dosa"
+        },
+        {
+          "section": "Meals",
+          "category": "south-indian",
+          "name": "South Indian Thali",
+          "description": "Sambar, rasam, poriyal, curd rice, papad and payasam.",
+          "price": 259,
+          "veg": true,
+          "photo": "thali",
+          "rating": 4.5,
+          "rating_count": 620,
+          "bestseller": true,
+          "customization": null,
+          "slug": "south-indian-thali"
+        },
+        {
+          "section": "Meals",
+          "category": "south-indian",
+          "name": "Lemon Rice & Curry",
+          "description": "Tangy lemon rice with vegetable kurma.",
+          "price": 179,
+          "veg": true,
+          "photo": "rice_curry",
+          "rating": 4.3,
+          "rating_count": 484,
+          "bestseller": false,
+          "customization": null,
+          "slug": "lemon-rice-curry"
+        },
+        {
+          "section": "Meals",
+          "category": "south-indian",
+          "name": "Bisi Bele Bath",
+          "description": "Karnataka-style spiced rice and lentils.",
+          "price": 169,
+          "veg": true,
+          "photo": "veg_pulao",
+          "rating": 4.4,
+          "rating_count": 467,
+          "bestseller": false,
+          "customization": null,
+          "slug": "bisi-bele-bath"
+        },
+        {
+          "section": "Beverages",
+          "category": "beverages",
+          "name": "Filter Coffee",
+          "description": "Strong decoction with frothy milk, served in a dabarah.",
+          "price": 69,
+          "veg": true,
+          "photo": "latte",
+          "rating": 4.8,
+          "rating_count": 297,
+          "bestseller": true,
+          "customization": null,
+          "slug": "filter-coffee"
+        }
+      ]
+    }
+  ]
+}

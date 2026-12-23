@@ -11,6 +11,7 @@ import {
   applyPaymentEvent,
   dispatchOrder,
   expireOverdue,
+  goOffline,
   nextOfferExpiry,
   rejectOffer,
   stuckOrders,
@@ -182,6 +183,11 @@ export class DispatchCoordinator extends DurableObject<Env> {
     return this.locked([`order:${event.data.order_id.toLowerCase()}`, `payment_event:${event.id}`], (ops) =>
       applyPaymentEvent(ops, event, signatureTimestamp),
     );
+  }
+
+  /** A rider goes offline from the app: cancels their pending offers and re-dispatches them. */
+  goOffline(riderId: string) {
+    return this.locked('exclusive', (ops) => goOffline(ops, riderId), true);
   }
 
   /** Cron (every minute): offline riders, overdue offers, stuck READY orders. */

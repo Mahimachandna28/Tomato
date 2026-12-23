@@ -115,23 +115,18 @@ Both processes shut down gracefully on SIGTERM/SIGINT. The API sends `event: shu
 
 ## Web app
 
-The API also serves a browser app at **http://localhost:3000/**. It is plain ES modules in `web/`, with no build step and nothing loaded from other sites. One page covers all four roles; sign in with a one-click demo account (after `npm run db:seed`):
+**TOMATO** (*Good food. Delivered fresh.*) is the food delivery app on top of this backend: storefront, restaurant pages with customisable dishes, cart, server-verified checkout, Razorpay test-mode payments, live order tracking, and dashboards for customers, riders, restaurant partners and admins. It is Preact + TypeScript in `web/src`, bundled by esbuild (`node web/build-app.mjs`; the Cloudflare build and the Node test setup run it automatically).
 
-| Role | Screen | What you can do |
-|---|---|---|
-| Customer | `#/` | browse restaurants, search dishes, fill a cart, place an order (with an `Idempotency-Key`), pay, then track it live: map, rider GPS, ETA, timeline, event feed, and the support chat |
-| Restaurant | `#/kitchen` | order board: accept paid orders, mark them ready, watch dispatch find a rider |
-| Rider | `#/rider` | go online (the page sends simulated GPS every 5 s and drives toward the pickup or drop-off), get offers with a 30 s countdown, accept or decline, confirm pickup and delivery |
-| Admin | `#/admin` | live counts, recent orders (click to track), online riders on a map, stored delay classifications, health |
+Live: **https://tomato-live.mahimachandna28.workers.dev**. Demo logins use the password `Password123!`: `customer1@tomato.local`, `restaurant1@tomato.local` … `restaurant12@tomato.local`, and `rider1@tomato.local`.
 
-To try the whole flow, open three browser windows (or one normal and two private ones): a rider who goes online, a customer who orders from **Spice Route** and pays, and **Spice Route**'s kitchen (`restaurant1@tomato.local`), which accepts the order and marks it ready.
+| Role | Pages |
+|---|---|
+| Customer | `/`, `/search`, `/restaurant/:slug`, `/cart`, `/checkout`, `/orders`, `/orders/:id` (live map, ETA, timeline, payment, cancel, reorder, support), `/account` |
+| Rider | `/rider`: online/offline, offers, active deliveries, location sharing, history |
+| Restaurant | `/partner`: incoming orders, accept/reject, mark ready, menu management, insights |
+| Admin | `/admin`: revenue, orders, payments, customers, riders, restaurants, delivery stats |
 
-Notes:
-
-- **Payments in the web app** use `POST /api/eval/payments/:orderId/succeed`, which only exists when `EVAL_MODE=true`. The server builds a `payment.succeeded` event, signs it with `PAYMENT_WEBHOOK_SECRET` and runs it through the same verification and handler as the real webhook. Start the API with `EVAL_MODE=true` (for Compose: `EVAL_MODE=true docker compose up`). With it off, pay by sending a signed webhook.
-- Menus are a fixed demo catalogue chosen per restaurant in the browser (`web/assets/menu.js`), because the API stores items on each order rather than in a menu table.
-- Live tracking uses `EventSource` on `/api/orders/:id/track?access_token=…`, so it reconnects and replays missed events by itself.
-- The page is served with a strict CSP (`script-src 'self'`, `connect-src 'self'`, no inline scripts or styles), and all API data is inserted as text, never as HTML.
+The storefront (catalogue, checkout, Razorpay, partner and admin endpoints) is served by the **Cloudflare** backend. The Node/Express backend serves the same bundle and keeps its original API. Restaurants, menus and prices are labelled demo data. Pages, pricing rules, payment flow, Razorpay setup and test results are in **[docs/tomato-storefront.md](docs/tomato-storefront.md)**.
 
 ## Deployment
 
@@ -299,6 +294,7 @@ docs/                       design documents and evaluation matrix
 - [docs/dispatch-design.md](docs/dispatch-design.md): outbox, candidate selection, offers, expiry, batching and surge, recovery
 - [docs/database-design.md](docs/database-design.md): schema, constraints, locking and indexes
 - [docs/api.md](docs/api.md): endpoint reference, error codes, SSE events, webhook signing
+- [docs/tomato-storefront.md](docs/tomato-storefront.md): the TOMATO web app, checkout pricing, Razorpay (test mode) setup, dashboards and test results
 - [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md): Cloudflare Workers + D1 + Durable Objects + Queues deployment, race prevention, free-tier limits
 - [docs/deployment.md](docs/deployment.md): Vercel + Render + Neon + Redis deployment and its verification
 - [docs/evaluation-matrix.md](docs/evaluation-matrix.md): each requirement and its test evidence (PASS / FAIL / NOT VERIFIED)

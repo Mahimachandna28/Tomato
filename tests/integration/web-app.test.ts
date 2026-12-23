@@ -25,19 +25,9 @@ describe('web app hosting', () => {
   });
 
   it('serves every module the app imports, and nothing outside web/assets', async () => {
-    const files = [
-      'app.js',
-      'lib.js',
-      'map.js',
-      'menu.js',
-      'customer.js',
-      'kitchen.js',
-      'rider.js',
-      'admin.js',
-      'config.js',
-      'styles.css',
-      'favicon.svg',
-    ];
+    // The TypeScript app is bundled into app.js (+ app.css); config.js stays a
+    // separate runtime file so a deploy can point the app at another API.
+    const files = ['app.js', 'app.css', 'config.js', 'favicon.svg'];
     for (const f of files) {
       const res = await request(app).get(`/assets/${f}`);
       expect(res.status, f).toBe(200);
@@ -45,8 +35,9 @@ describe('web app hosting', () => {
     const imports = new Set<string>();
     for (const f of files.filter((x) => x.endsWith('.js'))) {
       const src = (await request(app).get(`/assets/${f}`)).text;
-      for (const m of src.matchAll(/from '\.\/([\w-]+\.js)'/g)) imports.add(m[1]!);
+      for (const m of src.matchAll(/from\s*['"]\.\/([\w-]+\.js)['"]/g)) imports.add(m[1]!);
     }
+    expect(imports.has('config.js'), 'app.js imports the runtime config').toBe(true);
     for (const f of imports) expect(files, `imported module ${f}`).toContain(f);
     expect((await request(app).get('/assets/../package.json')).status).toBe(404);
     expect((await request(app).get('/assets/missing.js')).body.error.code).toBe('ROUTE_NOT_FOUND');

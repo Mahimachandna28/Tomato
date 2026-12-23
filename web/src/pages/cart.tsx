@@ -1,0 +1,532 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { Empty, Field, Link, Notice, Photo, Spinner, Stepper, useTitle, VegMark } from '../components/ui';
+import { api, ApiError, errorText, newKey, session } from '../lib/api';
+import { cart, cartCount, clearCart, estimate, setCoupon, setQuantity, type Cart } from '../lib/cart';
+import { catalog } from '../lib/catalog';
+import { rupees } from '../lib/format';
+import { currentPosition, deliveryPoint, LOCALITIES } from '../lib/location';
+import { navigate } from '../lib/router';
+import { useStore } from '../lib/store';
+import { toast } from '../lib/toast';
+import type { Address, Order, Quote } from '../lib/types';
+
+function CouponBox({
+  value,
+  onApply,
+  message,
+  valid,
+}: {
+  value: string | null;
+  onApply: (c: string | null) => void;
+  message?: string;
+  valid?: boolean;
+}) {
+  const data = useStore(catalog).data;
+  const [code, setCode] = useState(value ?? '');
+  useEffect(() => setCode(value ?? ''), [value]);
+  return (
+    <div class="coupon">
+      <h3>Offers &amp; coupons</h3>
+      <form
+        class="coupon-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onApply(code.trim().toUpperCase() || null);
+        }}
+      >
+        <input
+          placeholder="Enter coupon code"
+          aria-label="Coupon code"
+          value={code}
+          onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())}
+        />
+        {value ? (
+          <button type="button" class="btn btn-ghost btn-sm" onClick={() => onApply(null)}>
+            Remove
+          </button>
+        ) : (
+          <button type="submit" class="btn btn-outline btn-sm" disabled={!code.trim()}>
+            Apply
+          </button>
+        )}
+      </form>
+      {value && message && (
+        <p class={valid ? 'ok small' : 'bad small'}>{valid ? `✓ ${value} applied · ${message}` : message}</p>
+      )}
+      <div class="coupon-list">
+        {data?.coupons.map((c) => (
+          <button
+            key={c.code}
+            type="button"
+            class={`coupon-chip ${value === c.code ? 'on' : ''}`}
+            onClick={() => onApply(c.code)}
+          >
+            <strong>{c.code}</strong>
+            <span>
+              {c.title} · {c.description}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Bill({ rows, total, verified }: { rows: [string, number, string?][]; total: number; verified: boolean }) {
+  return (
+    <div class="bill">
+      <h3>Bill details</h3>
+      {rows.map(([label, v, cls]) => (
+        <div key={label} class={`bill-row ${cls ?? ''}`}>
+          <span>{label}</span>
+          <span>{v < 0 ? `− ${rupees(-v)}` : rupees(v)}</span>
+        </div>
+      ))}
+      <div class="bill-row bill-total">
+        <span>To pay</span>
+        <span>{rupees(total)}</span>
+      </div>
+      <p class="small muted">
+        {verified
+          ? '✓ Prices verified by TOMATO servers'
+          : 'Estimated. The final amount is confirmed on our servers at checkout.'}
+      </p>
+    </div>
+  );
+}
+
+function CartLines({ c }: { c: Cart }) {
+  return (
+    <ul class="cart-lines">
+      {c.lines.map((l) => (
+        <li key={l.key} class="cart-line">
+          <Photo photo={l.image} w={64} h={64} alt="" class="cart-line-img" />
+          <div class="cart-line-info">
+            <div>
+              <VegMark veg={l.is_veg} /> <strong>{l.name}</strong>
+            </div>
+            {l.option_labels.length > 0 && <small class="muted">{l.option_labels.join(', ')}</small>}
+            <small class="muted">{rupees(l.unit_price)} each</small>
+          </div>
+          <Stepper value={l.quantity} label={l.name} size="sm" onChange={(n) => setQuantity(l.key, n)} />
+          <span class="cart-line-total">{rupees(l.unit_price * l.quantity)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CartPage() {
+  useTitle('Cart');
+  const c = useStore(cart);
+  const data = useStore(catalog).data;
+  const s = useStore(session);
+  const est = useMemo(() => estimate(c, data), [c, data]);
+  const coupon = data?.coupons.find((x) => x.code === c.coupon);
+  if (!c.lines.length) {
+    return (
+      <main id="main" class="container page">
+        <Empty
+          title="Your cart is empty"
+          text="Good food is always cooking. Go ahead, order some yummy items from the menu."
+          action={
+            <Link href="/search" class="btn btn-primary">
+              Browse restaurants
+            </Link>
+          }
+        />
+      </main>
+    );
+  }
+  return (
+    <main id="main" class="container page">
+      <h1>Your cart</h1>
+      <div class="checkout-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>
+              <Link href={`/restaurant/${c.restaurant_slug}`}>{c.restaurant_name}</Link>
+            </h2>
+            <button type="button" class="link-btn" onClick={clearCart}>
+              Clear cart
+            </button>
+          </div>
+          <CartLines c={c} />
+          <Link href={`/restaurant/${c.restaurant_slug}`} class="link-btn">
+            + Add more items
+          </Link>
+        </div>
+        <aside class="panel sticky">
+          <CouponBox
+            value={c.coupon}
+            onApply={setCoupon}
+            valid={!!coupon && est.subtotal >= coupon.min_subtotal}
+            message={
+              !c.coupon
+                ? undefined
+                : !coupon
+                  ? 'This coupon code is not valid'
+                  : est.subtotal >= coupon.min_subtotal
+                    ? coupon.title
+                    : `Add ${rupees(coupon.min_subtotal - est.subtotal)} more to use ${coupon.code}`
+            }
+          />
+          <Bill
+            verified={false}
+            total={est.total}
+            rows={[
+              ['Item total', est.subtotal],
+              ['Delivery fee', est.fee],
+              ...(est.discount ? ([['Coupon discount', -est.discount, 'ok']] as [string, number, string][]) : []),
+              ...(est.deliveryDiscount
+                ? ([['Free delivery', -est.deliveryDiscount, 'ok']] as [string, number, string][])
+                : []),
+              [`GST (${est.rate}%)`, est.tax],
+            ]}
+          />
+          {s && s.user.role !== 'customer' ? (
+            <Notice kind="warn">You are signed in as a {s.user.role}. Sign in with a customer account to order.</Notice>
+          ) : (
+            <button
+              type="button"
+              class="btn btn-primary btn-block btn-lg"
+              onClick={() => navigate(s ? '/checkout' : '/login?next=/checkout')}
+            >
+              {s ? 'Proceed to checkout' : 'Log in to checkout'}
+            </button>
+          )}
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+// -------------------------------------------------------------------- checkout
+
+const PHONE = /^(\+91)?[6-9]\d{9}$/;
+
+export function CheckoutPage() {
+  useTitle('Checkout');
+  const c = useStore(cart);
+  const s = useStore(session)!;
+  const point = useStore(deliveryPoint);
+  const [addresses, setAddresses] = useState<Address[] | null>(null);
+  const [addrId, setAddrId] = useState<string>('new');
+  const [newAddr, setNewAddr] = useState({
+    label: 'Home',
+    address: '',
+    locality: LOCALITIES[0]!.id,
+    lat: point.lat,
+    lng: point.lng,
+    gps: false,
+    save: true,
+  });
+  const [contact, setContact] = useState({ name: s.user.name, phone: '' });
+  const [notes, setNotes] = useState('');
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteErr, setQuoteErr] = useState<ApiError | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    api<{ addresses: Address[] }>('GET', '/api/me/addresses')
+      .then((r) => {
+        setAddresses(r.addresses);
+        const def = r.addresses.find((a) => a.is_default) ?? r.addresses[0];
+        if (def) setAddrId(def.id);
+      })
+      .catch(() => setAddresses([]));
+    api<{ phone: string | null; name: string }>('GET', '/api/me/profile')
+      .then((p) => setContact((x) => ({ name: x.name || p.name, phone: x.phone || p.phone || '' })))
+      .catch(() => undefined);
+    const loc = LOCALITIES.find((l) => l.name === point.label);
+    if (loc) setNewAddr((a) => ({ ...a, locality: loc.id, lat: loc.lat, lng: loc.lng }));
+  }, []);
+
+  const body = useMemo(
+    () => ({
+      restaurant_id: c.restaurant_id,
+      items: c.lines.map((l) => ({ menu_item_id: l.menu_item_id, quantity: l.quantity, options: l.options })),
+      coupon: c.coupon,
+    }),
+    [c],
+  );
+
+  // Server quote: refreshed whenever the cart or coupon changes.
+  useEffect(() => {
+    if (!c.lines.length) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      api<Quote>('POST', '/api/checkout/quote', body, { signal: ctl.signal })
+        .then((q) => {
+          setQuote(q);
+          setQuoteErr(null);
+        })
+        .catch((e) => {
+          if ((e as Error).name !== 'AbortError')
+            setQuoteErr(e instanceof ApiError ? e : new ApiError(0, 'ERROR', errorText(e)));
+        });
+    }, 250);
+    return () => (clearTimeout(t), ctl.abort());
+  }, [body]);
+
+  if (!c.lines.length) {
+    return (
+      <main id="main" class="container page">
+        <Empty
+          title="Your cart is empty"
+          action={
+            <Link href="/search" class="btn btn-primary">
+              Browse restaurants
+            </Link>
+          }
+        />
+      </main>
+    );
+  }
+
+  const chosen = addresses?.find((a) => a.id === addrId);
+  const addressText = chosen ? chosen.address : newAddr.address.trim();
+  const phoneOk = PHONE.test(contact.phone.replace(/[\s-]/g, ''));
+  const addrOk = chosen ? true : newAddr.address.trim().length >= 5;
+  const unavailableId =
+    quoteErr?.code === 'ITEM_UNAVAILABLE' || quoteErr?.code === 'ITEM_NOT_FOUND'
+      ? (quoteErr.details as { menu_item_id?: string } | undefined)?.menu_item_id
+      : undefined;
+
+  const place = async () => {
+    setTouched(true);
+    setErr(null);
+    if (!phoneOk || !addrOk || contact.name.trim().length < 2 || !quote) return;
+    setPlacing(true);
+    // One idempotency key per cart + total: a retry after a network error cannot create a second order.
+    const fp = JSON.stringify([body, quote.total, addressText]);
+    const stored = JSON.parse(sessionStorage.getItem('tomato.checkout-key') ?? 'null') as {
+      fp: string;
+      key: string;
+    } | null;
+    const key = stored?.fp === fp ? stored.key : newKey();
+    sessionStorage.setItem('tomato.checkout-key', JSON.stringify({ fp, key }));
+    try {
+      const address = chosen
+        ? { label: chosen.label, address: chosen.address, lat: chosen.lat, lng: chosen.lng }
+        : { label: newAddr.label || 'Home', address: newAddr.address.trim(), lat: newAddr.lat, lng: newAddr.lng };
+      if (!chosen && newAddr.save) {
+        await api('POST', '/api/me/addresses', address).catch(() => undefined);
+      }
+      const res = await api<{ order: Order; quote: Quote }>(
+        'POST',
+        '/api/checkout/orders',
+        {
+          ...body,
+          address,
+          contact: { name: contact.name.trim(), phone: contact.phone },
+          notes: notes.trim() || undefined,
+          expected_total: quote.total,
+        },
+        { headers: { 'Idempotency-Key': key } },
+      );
+      sessionStorage.removeItem('tomato.checkout-key');
+      clearCart();
+      navigate(`/orders/${res.order.id}?pay=1`);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'PRICE_CHANGED') {
+        setQuote((e.details as { quote: Quote }).quote);
+        setErr('Prices changed since you opened checkout. Please review the new total and place the order again.');
+      } else setErr(errorText(e));
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  return (
+    <main id="main" class="container page">
+      <h1>Checkout</h1>
+      <div class="checkout-grid">
+        <div class="stack">
+          <section class="panel">
+            <h2>1. Delivery address</h2>
+            {addresses === null ? (
+              <Spinner />
+            ) : (
+              <div class="addr-list" role="radiogroup" aria-label="Delivery address">
+                {addresses.map((a) => (
+                  <label key={a.id} class={`addr ${addrId === a.id ? 'on' : ''}`}>
+                    <input type="radio" name="addr" checked={addrId === a.id} onChange={() => setAddrId(a.id)} />
+                    <span>
+                      <strong>{a.label}</strong>
+                      <small>{a.address}</small>
+                    </span>
+                  </label>
+                ))}
+                <label class={`addr ${addrId === 'new' ? 'on' : ''}`}>
+                  <input type="radio" name="addr" checked={addrId === 'new'} onChange={() => setAddrId('new')} />
+                  <span>
+                    <strong>+ Add a new address</strong>
+                  </span>
+                </label>
+              </div>
+            )}
+            {addrId === 'new' && (
+              <div class="form-grid">
+                <Field label="Flat, building and street" error={touched && !addrOk ? 'Enter your full address' : null}>
+                  <input
+                    value={newAddr.address}
+                    autoComplete="street-address"
+                    onInput={(e) => setNewAddr({ ...newAddr, address: (e.target as HTMLInputElement).value })}
+                    placeholder="e.g. 14B, Regal Building, Sansad Marg"
+                  />
+                </Field>
+                <Field label="Area" hint={newAddr.gps ? 'Using your device location' : undefined}>
+                  <select
+                    value={newAddr.gps ? 'gps' : newAddr.locality}
+                    onChange={async (e) => {
+                      const v = (e.target as HTMLSelectElement).value;
+                      if (v === 'gps') {
+                        try {
+                          const p = await currentPosition();
+                          setNewAddr({ ...newAddr, ...p, gps: true });
+                        } catch (er) {
+                          toast((er as Error).message, 'error');
+                        }
+                        return;
+                      }
+                      const l = LOCALITIES.find((x) => x.id === v)!;
+                      setNewAddr({ ...newAddr, locality: l.id, lat: l.lat, lng: l.lng, gps: false });
+                    }}
+                  >
+                    {LOCALITIES.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}, {l.area}
+                      </option>
+                    ))}
+                    <option value="gps">◎ Use my current location</option>
+                  </select>
+                </Field>
+                <Field label="Save as">
+                  <select
+                    value={newAddr.label}
+                    onChange={(e) => setNewAddr({ ...newAddr, label: (e.target as HTMLSelectElement).value })}
+                  >
+                    <option>Home</option>
+                    <option>Work</option>
+                    <option>Other</option>
+                  </select>
+                </Field>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    checked={newAddr.save}
+                    onChange={(e) => setNewAddr({ ...newAddr, save: (e.target as HTMLInputElement).checked })}
+                  />
+                  Save this address for next time
+                </label>
+              </div>
+            )}
+          </section>
+
+          <section class="panel">
+            <h2>2. Contact details</h2>
+            <div class="form-grid">
+              <Field label="Name" error={touched && contact.name.trim().length < 2 ? 'Enter your name' : null}>
+                <input
+                  value={contact.name}
+                  autoComplete="name"
+                  onInput={(e) => setContact({ ...contact, name: (e.target as HTMLInputElement).value })}
+                />
+              </Field>
+              <Field
+                label="Mobile number"
+                hint="The rider may call you on this number"
+                error={touched && !phoneOk ? 'Enter a 10-digit Indian mobile number' : null}
+              >
+                <input
+                  value={contact.phone}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="98765 43210"
+                  onInput={(e) => setContact({ ...contact, phone: (e.target as HTMLInputElement).value })}
+                />
+              </Field>
+              <Field label="Cooking or delivery instructions (optional)">
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={notes}
+                  onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)}
+                  placeholder="e.g. Less spicy, ring the bell"
+                />
+              </Field>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>3. Your order from {c.restaurant_name}</h2>
+              <Link href="/cart" class="link-btn">
+                Edit
+              </Link>
+            </div>
+            <CartLines c={c} />
+          </section>
+        </div>
+
+        <aside class="panel sticky">
+          <CouponBox
+            value={c.coupon}
+            onApply={setCoupon}
+            message={quote?.coupon?.message}
+            valid={quote?.coupon?.valid}
+          />
+          {quoteErr && (
+            <Notice kind="error">
+              {errorText(quoteErr)}{' '}
+              {unavailableId && (
+                <button
+                  type="button"
+                  class="link-btn"
+                  onClick={() =>
+                    c.lines.filter((l) => l.menu_item_id === unavailableId).forEach((l) => setQuantity(l.key, 0))
+                  }
+                >
+                  Remove it
+                </button>
+              )}
+            </Notice>
+          )}
+          {quote ? (
+            <Bill
+              verified
+              total={quote.total}
+              rows={[
+                ['Item total', quote.subtotal],
+                ['Delivery fee', quote.delivery_fee],
+                ...(quote.discount
+                  ? ([[`Coupon (${quote.coupon?.code})`, -quote.discount, 'ok']] as [string, number, string][])
+                  : []),
+                ...(quote.delivery_discount
+                  ? ([['Free delivery', -quote.delivery_discount, 'ok']] as [string, number, string][])
+                  : []),
+                [`GST (${quote.tax_rate_percent}%)`, quote.tax],
+              ]}
+            />
+          ) : (
+            !quoteErr && <Spinner label="Calculating your bill" />
+          )}
+          {err && <Notice kind="error">{err}</Notice>}
+          <button
+            type="button"
+            class="btn btn-primary btn-block btn-lg"
+            onClick={place}
+            disabled={placing || !quote || !!quoteErr}
+          >
+            {placing ? 'Placing order…' : quote ? `Place order & pay ${rupees(quote.total)}` : 'Place order'}
+          </button>
+          <p class="small muted center">You’ll pay securely on the next step. {cartCount(c)} item(s).</p>
+        </aside>
+      </div>
+    </main>
+  );
+}

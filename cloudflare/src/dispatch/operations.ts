@@ -1048,6 +1048,41 @@ export async function sweepOfflineRiders(ops: OpsCtx): Promise<{ riders: string[
   return { riders: stale, orders: [...new Set(offers.map((o) => o.order_id))] };
 }
 
+/**
+ * A rider switches themselves OFFLINE: no new offers (dispatch filters on
+ * status), and their PENDING offers are cancelled and re-dispatched now
+ * instead of waiting for the 30 s expiry. Active deliveries are unaffected.
+ */
+export async function goOffline(
+  ops: OpsCtx,
+  riderId: string,
+): Promise<{ status: 'OFFLINE'; offers_cancelled: number }> {
+  const { db } = ops;
+  const now = await dbNow(db);
+  await db.prepare("UPDATE riders SET status = 'OFFLINE', updated_at = ? WHERE id = ?").bind(now, riderId).run();
+  const offers = (
+    await db
+      .prepare(
+        `SELECT id, order_id, rider_id, status, batch_with_order_id, 0 AS expired FROM delivery_offers
+          WHERE status = 'PENDING' AND rider_id = ?`,
+      )
+      .bind(riderId)
+      .all<OfferRow>()
+  ).results;
+  for (const o of offers) {
+    await closeOffer(
+      ops,
+      o,
+      'CANCELLED',
+      'rider_offline',
+      { type: 'dispatch.offer_cancelled', reason: 'rider_offline' },
+      true,
+    );
+  }
+  for (const orderId of new Set(offers.map((o) => o.order_id))) await dispatchOrder(ops, orderId);
+  return { status: 'OFFLINE', offers_cancelled: offers.length };
+}
+
 /** READY, unassigned orders with no live offer (lost queue message, no rider earlier). */
 export async function stuckOrders(ops: OpsCtx, minAgeMs = 10_000, limit = 25): Promise<string[]> {
   return (

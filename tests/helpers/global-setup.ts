@@ -12,4 +12,6 @@ export default function setup(): void {
     throw new Error(`Refusing to run tests against non-test database "${dbName}"`);
   }
   execSync('npx prisma migrate deploy', { env: { ...process.env, ...TEST_ENV }, stdio: 'pipe' });
+  // The web app is served from web/assets; its bundle (app.js, app.css) is generated.
+  execSync('node web/build-app.mjs', { stdio: 'pipe' });
 }

@@ -167,10 +167,19 @@ reset at 00:00 UTC. Nothing is billed on the Free plan.
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var | `300` |
 | `PASSWORD_PBKDF2_ITERATIONS` | var | `20000` |
 | `CORS_ORIGINS` | var | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
+| `RAZORPAY_KEY_ID` | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page |
+| `RAZORPAY_KEY_SECRET` | secret, optional | Razorpay test key secret (server-side order creation and signature verification only) |
+| `RAZORPAY_WEBHOOK_SECRET` | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook` |
+| `RAZORPAY_ALLOW_LIVE` | var, off | must be `"true"` before a `rzp_live_` key is accepted; leave unset until live payments are approved |
 
 Plain variables live in `cloudflare/wrangler.jsonc`. Secrets are set with
 `wrangler secret put` and are never committed. `/ready` reports `secrets: fail`
 when they are missing.
+
+### Storefront data (TOMATO)
+
+Migration `0002_storefront.sql` adds the storefront tables. After `wrangler d1 migrations apply DB --remote`, seed the demo catalogue once as admin:
+`POST /api/admin/catalog/seed`. It is idempotent and keeps menu edits. See [tomato-storefront.md](tomato-storefront.md).
 
 ## Deploy
 

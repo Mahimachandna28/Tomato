@@ -20,6 +20,11 @@ export default defineConfig(async () => {
             SSE_POLL_MS: '200',
             SSE_HEARTBEAT_MS: '1000',
             PASSWORD_PBKDF2_ITERATIONS: '20000',
+            // Test-only Razorpay credentials (no account behind them); the HTTP call to
+            // api.razorpay.com is the one stub, in test/storefront.test.ts.
+            RAZORPAY_KEY_ID: 'rzp_test_TomatoUnitTest',
+            RAZORPAY_KEY_SECRET: 'unit-test-razorpay-key-secret',
+            RAZORPAY_WEBHOOK_SECRET: 'unit-test-razorpay-webhook-secret',
           },
         },
       }),

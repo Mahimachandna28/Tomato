@@ -8,7 +8,9 @@ const TYPES: Record<string, string> = {
   json: 'application/json',
 };
 
-const SWAGGER_CSP = APP_CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
+const SWAGGER_CSP = APP_CSP.includes("style-src 'self' 'unsafe-inline'")
+  ? APP_CSP
+  : APP_CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
 
 /**
  * Serves the web app embedded in the Worker bundle: exact files, then
@@ -31,7 +33,8 @@ export function serveStatic(req: Request): Response | null {
     'Content-Type': TYPES[ext] ?? 'application/octet-stream',
     'Content-Security-Policy': file.startsWith('/swagger/') ? SWAGGER_CSP : APP_CSP,
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
+    // Razorpay Checkout identifies the merchant site by its origin; no paths or queries leak.
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Frame-Options': 'DENY',
     // the app is small and changes with each deploy; Swagger UI is versioned with the deploy too
     'Cache-Control': file.startsWith('/swagger/') ? 'public, max-age=3600' : 'no-cache',

@@ -357,8 +357,10 @@ if (admin?.token) {
     '/rider',
     '/admin',
     '/assets/app.js',
-    '/assets/lib.js',
+    '/assets/app.css',
     '/assets/config.js',
+    '/search',
+    '/restaurant/spice-route',
   ]) {
     const r = await req('GET', p);
     check(`frontend ${p} -> 200`, r.status === 200, `${r.status}`);

@@ -26,3 +26,7 @@ reports/
 
 # static web build (web/build.mjs)
 web/dist/
+
+# bundled web app (node web/build-app.mjs)
+web/assets/app.js
+web/assets/app.css

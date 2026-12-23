@@ -36,6 +36,7 @@ import {
 } from './context';
 import { AppError, errorBody, parse, unwrap } from './errors';
 import { serveStatic } from './static';
+import { registerStorefront } from './storefront';
 import { POLICIES, rateLimit } from './rate-limit';
 
 const orderId = uuidParam('order id');
@@ -55,7 +56,9 @@ export function createApp() {
   app.use('*', async (c, next) => {
     await next();
     c.header('X-Content-Type-Options', 'nosniff');
-    c.header('Referrer-Policy', 'no-referrer');
+    // Web pages send only their origin (Razorpay Checkout identifies the merchant
+    // site by it); API responses and docs send no referrer at all.
+    if (!c.res.headers.has('Referrer-Policy')) c.header('Referrer-Policy', 'no-referrer');
     if (!c.res.headers.has('Content-Security-Policy')) {
       c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
     }
@@ -334,6 +337,9 @@ export function createApp() {
     const conf = cfg(c);
     return c.json(await simulatePaymentSucceeded(c.env, conf, requireSecrets(conf).webhookSecret, c.get('auth'), id));
   });
+
+  // ---------------------------------------------------- storefront (TOMATO web app)
+  registerStorefront(app);
 
   // -------------------------------------------------------------------- errors
   app.notFound(async (c) => {

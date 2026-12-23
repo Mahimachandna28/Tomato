@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'prisma/migrations/**', 'cloudflare/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'prisma/migrations/**', 'cloudflare/**', 'web/assets/app.js', 'web/dist/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -67,7 +67,7 @@ Evaluation hooks (`/api/eval/*`, including the demo payment the web app uses) ne
 
 ## Step 3: Frontend (Vercel)
 
-1. In Vercel: **Add New → Project**, import this repository, and set **Root Directory** to `web`. `web/vercel.json` sets the build: `node build.mjs`, output `dist`, no framework, no install step.
+1. In Vercel: **Add New → Project**, import this repository, and set **Root Directory** to `web`. `web/vercel.json` sets the build: it installs the root dependencies (`npm ci --prefix ..`, for esbuild and Preact), runs `node build.mjs`, and outputs `dist`, with no framework.
 2. Add the environment variable `TOMATO_API_URL` = `https://<api>.onrender.com` (origin only, `https://`).
 3. Deploy, then put the Vercel URL into `CORS_ORIGINS` on Render (Step 2).
 
