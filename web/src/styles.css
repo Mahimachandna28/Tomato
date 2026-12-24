@@ -154,6 +154,31 @@ textarea {
   font: inherit;
   color: inherit;
 }
+/* Form fields always have a light background, so their text is always dark:
+   never inherited from a coloured section (the hero's crema text made typed
+   search text nearly invisible). */
+input,
+select,
+textarea {
+  color: #241a16;
+  caret-color: var(--tomato);
+  opacity: 1;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #6f625b;
+  opacity: 1;
+}
+input::selection,
+textarea::selection {
+  background: rgba(242, 195, 78, 0.55);
+  color: #241a16;
+}
+input:-webkit-autofill,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #241a16;
+  box-shadow: 0 0 0 1000px var(--card) inset;
+}
 input,
 select,
 textarea {
@@ -682,53 +707,228 @@ input:disabled {
 .search-big .search-icon {
   left: 17px;
 }
+/* Search dropdown: a compact list under the input. Never wider than the input,
+   capped height with its own scroll, above page content, no layout shift. */
 .suggest {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   left: 0;
-  right: 0;
-  list-style: none;
+  width: 100%;
+  max-width: 680px;
+  max-height: min(440px, 62vh);
+  max-height: min(440px, 62dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
-  padding: 6px;
+  padding: 8px;
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  color: var(--ink);
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
   box-shadow: var(--shadow-lg);
-  z-index: 45;
+  z-index: 60;
+  text-align: left;
   animation: pop 0.14s ease-out;
 }
-.suggest a {
+.sr-list,
+.sr-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sr-group {
+  padding: 4px 4px 8px;
+}
+.sr-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 2px 4px 8px;
+}
+.sr-chips {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sr-chip-opt > .sr-link {
+  display: block;
+  border-radius: 999px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.sr-chip {
+  display: inline-flex;
   align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.sr-chip-opt.on .sr-chip,
+.sr-chip-opt > .sr-link:hover .sr-chip {
+  border-color: var(--red);
+  background: #fff;
+}
+.sr-row > .sr-link {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--ink);
   text-decoration: none;
 }
-.suggest a:hover,
-.suggest a.on {
-  background: var(--bg);
+.sr-row + .sr-row > .sr-link {
+  border-top: 1px solid rgba(230, 218, 192, 0.6);
 }
-.suggest a > span {
+.sr-row.on > .sr-link,
+.sr-row > .sr-link:hover {
+  background: var(--bg);
+  text-decoration: none;
+}
+/* Thumbnails: fixed 56×56, cropped, never stretched (own class, not .photo). */
+.suggest .sr-thumb {
+  width: 56px;
+  height: 56px;
+  max-width: 56px;
+  flex: none;
+  border-radius: 12px;
+  object-fit: cover;
+  background: linear-gradient(135deg, #f1e6c9, #f9e3d9);
+}
+.suggest .sr-thumb-round {
+  border-radius: 50%;
+}
+.sr-thumb-fallback {
+  display: grid;
+  place-items: center;
+}
+.sr-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  gap: 1px;
 }
-.suggest small {
+.sr-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-sub {
+  font-size: 0.9rem;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-meta {
+  font-size: 0.82rem;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sr-price {
+  font-weight: 700;
+  color: var(--ink);
+}
+.sr-kind,
+.sr-off {
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--ink-3);
 }
-.suggest-img {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  object-fit: cover;
-  flex-shrink: 0;
+.sr-arrow {
+  color: var(--ink-3);
 }
-.suggest-all {
+.sr-row-all > .sr-link {
+  display: flex;
   justify-content: center;
-  color: var(--red-ink) !important;
+  min-height: 48px;
+  color: var(--red-ink);
+  font-weight: 700;
+}
+.sr-state,
+.sr-loading,
+.sr-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  margin: 0;
+  color: var(--ink-2);
+}
+.sr-state strong {
+  color: var(--ink);
+}
+.sr-loading {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   font-weight: 600;
+}
+.suggest[data-state='loading'] .sr-list {
+  opacity: 0.6;
+}
+.sr-loading .spinner-sm {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-width: 2px;
+}
+/* clear button replaces the browser's own (often invisible) one */
+.search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.search-clear:hover {
+  background: rgba(42, 26, 20, 0.08);
+  color: var(--ink);
+}
+.search input {
+  padding-right: 46px;
+}
+@media (max-width: 720px) {
+  .suggest {
+    max-width: none;
+    max-height: min(420px, 55vh);
+    max-height: min(420px, 55dvh);
+  }
+  .search-big {
+    scroll-margin-top: 140px;
+  }
 }
 
 /* ----------------------------------------------------------------- photos */
@@ -781,7 +981,10 @@ input:disabled {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23F3EBD2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' opacity='.16'%3E%3Ccircle cx='34' cy='38' r='15'/%3E%3Cpath d='M34 23l3-6 2 6 6-2-4 5'/%3E%3Cpath d='M112 20l26 46-52 0z'/%3E%3Ccircle cx='106' cy='44' r='3'/%3E%3Ccircle cx='118' cy='54' r='3'/%3E%3Cpath d='M30 118v34M24 118v12a6 6 0 0 0 12 0v-12'/%3E%3Ccircle cx='122' cy='140' r='9'/%3E%3Ccircle cx='160' cy='140' r='9'/%3E%3Cpath d='M122 140h18l8-16h10M140 124h-12'/%3E%3Cpath d='M70 90c6-10 20-10 26 0-6 10-20 10-26 0z'/%3E%3Cpath d='M160 84c-8 0-12 8-10 16'/%3E%3C/svg%3E");
   background-size: 180px 180px;
   color: var(--crema);
-  overflow: hidden;
+  /* clip the decorations sideways only, so the search dropdown can extend below */
+  overflow-x: clip;
+  overflow-y: visible;
+  z-index: 3;
   border-bottom: 2px solid var(--ink);
 }
 .hero::after {
@@ -3974,4 +4177,70 @@ p a,
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* checkout and cart: the restaurant can't take this order, and what to do next */
+.recover {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: #fdf0d2;
+  color: var(--ink);
+}
+.recover > span {
+  color: var(--ink-2);
+}
+.recover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.addr-out {
+  display: block;
+  color: #9a3412;
+  font-weight: 600;
+}
+
+/* coupon codes with a copy button (offer banners, restaurant offer strip) */
+.offer-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 4px 4px 12px;
+}
+.copy-code {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.copy-code-value {
+  letter-spacing: 0.04em;
+}
+.copy-btn {
+  min-height: 32px;
+  min-width: 72px;
+  padding: 4px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.copy-btn:hover {
+  background: var(--pear);
+}
+.copy-btn.is-copied {
+  background: #2f6b3a;
+  border-color: #2f6b3a;
+  color: #fff;
+}
+.roffer .copy-code {
+  font-size: 0.92rem;
 }

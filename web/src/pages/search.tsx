@@ -71,7 +71,9 @@ export function SearchPage() {
     });
     const open = (x: { is_open: boolean; serviceable: boolean }) => (x.is_open && x.serviceable ? 0 : 1);
     const rSort: Record<string, (a: (typeof rests)[number], b: (typeof rests)[number]) => number> = {
-      relevance: (a, b) => open(a) - open(b) || Number(b.featured) - Number(a.featured) || b.rating - a.rating,
+      // with a query, relevance is the search ranking itself (stable sort keeps it)
+      relevance: (a, b) =>
+        q.trim() ? 0 : open(a) - open(b) || Number(b.featured) - Number(a.featured) || b.rating - a.rating,
       popular: (a, b) => open(a) - open(b) || b.rating_count - a.rating_count,
       rating: (a, b) => open(a) - open(b) || b.rating - a.rating,
       time: (a, b) => open(a) - open(b) || a.delivery_minutes.min - b.delivery_minutes.min,
@@ -81,7 +83,7 @@ export function SearchPage() {
     const ir = (i: (typeof items)[number]) => restIds.get(i.restaurant_id)!;
     const iSort: Record<string, (a: (typeof items)[number], b: (typeof items)[number]) => number> = {
       relevance: (a, b) =>
-        open(ir(a)) - open(ir(b)) || Number(b.bestseller) - Number(a.bestseller) || b.rating - a.rating,
+        q.trim() ? 0 : open(ir(a)) - open(ir(b)) || Number(b.bestseller) - Number(a.bestseller) || b.rating - a.rating,
       popular: (a, b) => b.rating_count - a.rating_count,
       rating: (a, b) => b.rating - a.rating,
       time: (a, b) => ir(a).delivery_minutes.min - ir(b).delivery_minutes.min,

@@ -1,3 +1,4 @@
+import { searchRecords } from '../../../cloudflare/src/catalog/search-match';
 import { api } from './api';
 import { deliveryPoint } from './location';
 import { createStore } from './store';
@@ -55,24 +56,12 @@ export const restaurantById = (c: Catalog, id: string): Restaurant | undefined =
 export const itemsOf = (c: Catalog, restaurantId: string): MenuItem[] =>
   c.items.filter((i) => i.restaurant_id === restaurantId);
 
-/** Lower-case, accent-free text for matching. */
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-
+/**
+ * Search the loaded catalogue with the same matcher and ranking as GET /api/search
+ * (cloudflare/src/catalog/search-match.ts). The catalogue is already limited to
+ * restaurants that deliver to the delivery point. Empty query: everything.
+ */
 export function searchCatalog(c: Catalog, q: string) {
-  const terms = norm(q).split(/\s+/).filter(Boolean);
-  const hit = (text: string) => terms.every((t) => text.includes(t));
-  const cats = c.categories.filter((x) => terms.length && hit(norm(x.name)));
-  const restaurants = c.restaurants.filter(
-    (r) => !terms.length || hit(norm([r.name, ...r.cuisines, ...r.categories, r.address ?? ''].join(' '))),
-  );
-  const byRest = new Map(c.restaurants.map((r) => [r.id, r]));
-  const items = c.items.filter((i) => {
-    const r = byRest.get(i.restaurant_id);
-    return !terms.length || hit(norm([i.name, i.description, i.section, i.category, r?.name ?? ''].join(' ')));
-  });
-  return { categories: cats, restaurants, items };
+  if (!q.trim()) return { categories: [], restaurants: c.restaurants, items: c.items };
+  return searchRecords(c, q);
 }

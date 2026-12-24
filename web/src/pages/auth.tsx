@@ -2,19 +2,16 @@ import { useEffect, useState } from 'preact/hooks';
 import { HOME_FOR } from '../components/chrome';
 import { GoogleSignIn, oauthErrorText } from '../components/social';
 import { Field, Link, Mascot, Notice, useTitle } from '../components/ui';
-import { api, errorText, session, SHOW_ADMIN_DEMO } from '../lib/api';
+import { api, errorText, session } from '../lib/api';
 import { deliveryPoint } from '../lib/location';
 import { customerSignup } from '../lib/roles';
 import { navigate, useRoute } from '../lib/router';
 import { toast } from '../lib/toast';
 import type { Role, Session } from '../lib/types';
 
-const DEMO: { role: Role; label: string; email: string }[] = [
-  { role: 'customer', label: 'Customer', email: 'customer1@tomato.local' },
-  { role: 'restaurant', label: 'Restaurant', email: 'restaurant1@tomato.local' },
-  { role: 'rider', label: 'Rider', email: 'rider1@tomato.local' },
-];
-
+// One sign-in for everyone. The account's role is never chosen here: it is
+// stored on the server (public sign-ups are always customers; restaurant and
+// rider accounts are provisioned separately) and decides where login lands.
 function safeNext(next: string | null, role: Role): string {
   // Only same-site paths, and only into pages the role can use.
   if (!next || !next.startsWith('/') || next.startsWith('//')) return HOME_FOR[role];
@@ -49,8 +46,7 @@ function AuthShell({ title, sub, children }: { title: string; sub: string; child
 export function LoginPage() {
   useTitle('Log in');
   const r = useRoute();
-  const roleHint = r.query.get('role') as Role | null;
-  const [email, setEmail] = useState(roleHint ? (DEMO.find((d) => d.role === roleHint)?.email ?? '') : '');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const oauthError = r.query.get('oauth_error');
@@ -71,7 +67,7 @@ export function LoginPage() {
     }
   };
   return (
-    <AuthShell title="Log in to TOMATO" sub="Customers, restaurant partners, riders and admins all sign in here.">
+    <AuthShell title="Log in to TOMATO" sub="Welcome back! Sign in to order, track deliveries and manage your account.">
       <GoogleSignIn next={r.query.get('next')} />
       <form id="email-auth" onSubmit={submit} class="stack" noValidate>
         {err && <Notice kind="error">{err}</Notice>}
@@ -97,27 +93,6 @@ export function LoginPage() {
           {busy ? 'Logging in…' : 'Log in'}
         </button>
       </form>
-      <div class="demo-box">
-        <p>
-          <strong>Demo accounts</strong> (password <code>Password123!</code>)
-        </p>
-        <div class="demo-btns">
-          {DEMO.map((d) => (
-            <button
-              key={d.role}
-              type="button"
-              class="chip"
-              onClick={() => {
-                setEmail(d.email);
-                setPassword('Password123!');
-              }}
-            >
-              {d.label}
-            </button>
-          ))}
-          {SHOW_ADMIN_DEMO && <span class="small muted">Admin: use the credentials from your deployment.</span>}
-        </div>
-      </div>
       <p class="center">
         New to TOMATO?{' '}
         <Link href={`/signup${r.query.get('next') ? `?next=${encodeURIComponent(r.query.get('next')!)}` : ''}`}>

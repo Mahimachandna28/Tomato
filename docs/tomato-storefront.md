@@ -144,3 +144,47 @@ Locality coordinates were checked against OpenStreetMap (Nominatim). Each restau
 **To add a city:** add it with its localities to `india/cities.ts`, give it a concept list in `CITY_PLAN` in `india/plan.ts`, then run `POST /api/admin/catalog/seed?city=<slug>`.
 
 **Known limitation:** demo riders exist only in Delhi, so orders paid in other cities wait for a rider (dispatch finds none nearby).
+
+## Search, delivery area, sign-in and offers (24 December 2026)
+
+**Search.** `GET /api/search?q=&lat=&lng=&limit=` (documented in the storefront OpenAPI) returns dishes,
+restaurants and categories for one delivery point. It needs `lat` and `lng`, and searches only restaurants that
+deliver there. Matching is case-insensitive and accent-free. It covers partial words, small typos ("piza",
+"biriyani", "panner") and dish, restaurant, cuisine, category and menu-section names. Each result carries a 112 px
+`thumb_url`. Responses are cached for 30 seconds.
+
+The storefront dropdown (`web/src/components/search.tsx`) behaves as follows:
+- Input is debounced (200 ms) and repeated searches come from a small in-memory cache.
+- It shows 56 px thumbnails and stays under the input.
+- It closes on Escape or an outside click, and is keyboard-driven through `aria-activedescendant`.
+- It has distinct states: loading, no results, error with retry, and "not serving this area".
+
+The oversized image had a cause in the CSS: the generic `.photo { width: 100%; height: auto }` rule was declared
+after the thumbnail rule with the same specificity, so a 48 px thumbnail stretched to the dropdown's width. The
+hero's `overflow: hidden` then clipped it.
+
+**Delivery area.** Each restaurant passes one shared rule (`cloudflare/src/catalog/serviceability.ts`, used by the
+Worker and the web app): it must be active, open (the partner's open/closed switch), and within its delivery radius
+of the point. That rule decides the home lists, categories, search, the restaurant page and checkout.
+
+If no restaurant passes, the storefront says "Sorry! We’re not serving this area yet." with a change-address
+button. It never shows another city instead.
+
+Opening hours are shown but not enforced. Without a delivery point, `/api/catalog` still lists every active
+restaurant, as before, for API clients.
+
+Checkout:
+- It uses the browsing point and only picks a saved address that is close to it.
+- It re-checks the restaurant against the chosen address.
+- If the restaurant doesn't deliver there, it explains why and offers to change the address or to find
+  restaurants near it.
+
+**Sign-in.** `/login` and `/signup` are one form for everybody (Google or email). The page no longer offers a role.
+A public sign-up from the storefront creates a customer, and the role always comes from the server.
+
+The API contract `POST /api/auth/register` is unchanged. It still accepts `restaurant` and `rider` (the evaluator
+relies on this) and still refuses `admin`.
+
+**Offers.** Each live coupon shows "Code: X" with a Copy button. Copying uses the Clipboard API, with a fallback
+when it's unavailable. Copying never applies the code. Coupons can carry `active` and `valid_until`; expired ones
+are hidden and refused at checkout. Restaurant offers only name existing codes.

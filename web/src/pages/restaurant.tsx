@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { itemSheet, MenuRow } from '../components/shop';
-import { Empty, Link, Notice, Photo, Rating, Skeleton, useTitle } from '../components/ui';
+import { CopyCode, Empty, Link, Notice, Photo, Rating, Skeleton, useTitle } from '../components/ui';
 import { api, errorText } from '../lib/api';
 import { cart, cartCount, cartSubtotal } from '../lib/cart';
 import { catalog } from '../lib/catalog';
-import { rupees } from '../lib/format';
+import { offerCode, rupees } from '../lib/format';
 import { deliveryPoint, locationPicker } from '../lib/location';
 import { useStore } from '../lib/store';
 import type { MenuItem, Restaurant } from '../lib/types';
 
 export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: string }) {
   const point = useStore(deliveryPoint);
+  const liveCoupons = useStore(catalog).data?.coupons;
   const photosReady = useStore(catalog).data;
   const c = useStore(cart);
   const [data, setData] = useState<{ restaurant: Restaurant; items: MenuItem[] } | null>(null);
@@ -82,6 +83,8 @@ export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: st
     );
   }
   const r = data.restaurant;
+  const offer = offerCode(r.offer, liveCoupons);
+  const offerCodeText = offer.code;
   const inThisCart = c.restaurant_id === r.id ? cartCount(c) : 0;
   return (
     <main id="main" class="page-restaurant">
@@ -110,7 +113,9 @@ export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: st
           </div>
           <div>
             <strong>
-              {r.delivery_minutes.min}–{r.delivery_minutes.max} min
+              {r.unavailable_reason === 'OUT_OF_DELIVERY_AREA'
+                ? 'Not deliverable'
+                : `${r.delivery_minutes.min}–${r.delivery_minutes.max} min`}
             </strong>
             <span>Delivery time{r.distance_km !== null ? ` · ${r.distance_km} km` : ''}</span>
           </div>
@@ -153,7 +158,7 @@ export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: st
         {!r.is_open && (
           <Notice kind="warn">{r.name} isn’t accepting orders right now. You can still browse the menu.</Notice>
         )}
-        {!r.serviceable && r.is_active !== false && (
+        {r.unavailable_reason === 'OUT_OF_DELIVERY_AREA' && (
           <Notice kind="warn">
             {r.name} {r.city ? `(${r.locality ? `${r.locality}, ` : ''}${r.city}) ` : ''}does not deliver to{' '}
             {point.label}
@@ -163,14 +168,14 @@ export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: st
             </button>
           </Notice>
         )}
-        {r.offer && (
+        {offer.show && (
           <div class="roffer">
             <span class="roffer-icon" aria-hidden="true">
               %
             </span>
             <div>
-              <strong>{r.offer.split(' · ')[0]}</strong>
-              <span>{r.offer.split(' · ')[1] ?? ''}</span>
+              <strong>{r.offer!.split(' · ')[0]}</strong>
+              {offerCodeText ? <CopyCode code={offerCodeText} /> : <span>{r.offer!.split(' · ')[1] ?? ''}</span>}
             </div>
           </div>
         )}

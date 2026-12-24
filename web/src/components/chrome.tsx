@@ -1,15 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { pointFromSaved } from '../lib/address';
 import { api, session } from '../lib/api';
 import { cart, cartCount } from '../lib/cart';
-import { catalog, searchCatalog } from '../lib/catalog';
+import { catalog } from '../lib/catalog';
 import { AREA_CITIES, currentPosition, deliveryPoint, locationPicker, nearestAreaCity } from '../lib/location';
-import { navigate, useRoute } from '../lib/router';
+import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
 import type { Address, Role } from '../lib/types';
 import { ManualAddressForm } from './address-form';
-import { Link, Logo, LogoMark, Photo, VegMark } from './ui';
+import { SearchBox } from './search';
+import { Link, Logo, LogoMark } from './ui';
 
 export const HOME_FOR: Record<Role, string> = {
   customer: '/',
@@ -229,138 +230,6 @@ function LocationPicker() {
   );
 }
 
-export function SearchBox({ autoFocus = false, big = false }: { autoFocus?: boolean; big?: boolean }) {
-  const r = useRoute();
-  const data = useStore(catalog).data;
-  const [q, setQ] = useState(r.path === '/search' ? (r.query.get('q') ?? '') : '');
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const wrap = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (r.path === '/search') setQ(r.query.get('q') ?? '');
-  }, [r.path, r.query.toString()]);
-  useEffect(() => {
-    const close = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
-  const suggestions = useMemo(() => {
-    if (!data || q.trim().length < 2) return [];
-    const s = searchCatalog(data, q);
-    return [
-      ...s.categories.slice(0, 2).map((c) => ({
-        kind: 'Category',
-        label: c.name,
-        photo: c.photo,
-        href: `/search?cat=${c.slug}`,
-        veg: null as boolean | null,
-      })),
-      ...s.restaurants.slice(0, 3).map((x) => ({
-        kind: 'Restaurant',
-        label: x.name,
-        photo: x.image,
-        href: `/restaurant/${x.slug}`,
-        veg: null as boolean | null,
-      })),
-      ...s.items.slice(0, 4).map((i) => {
-        const rest = data.restaurants.find((x) => x.id === i.restaurant_id);
-        return {
-          kind: `Dish · ${rest?.name ?? ''}`,
-          label: i.name,
-          photo: i.image,
-          href: `/restaurant/${rest?.slug}/item/${i.slug}`,
-          veg: i.is_veg as boolean | null,
-        };
-      }),
-    ];
-  }, [data, q]);
-  const go = (href: string) => {
-    setOpen(false);
-    navigate(href);
-  };
-  const submit = (e: Event) => {
-    e.preventDefault();
-    const pick = suggestions[active];
-    if (pick) return go(pick.href);
-    go(`/search?q=${encodeURIComponent(q.trim())}`);
-  };
-  const listId = useId();
-  return (
-    <form class={`search ${big ? 'search-big' : ''}`} role="search" onSubmit={submit} ref={wrap}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" class="search-icon">
-        <path
-          fill="currentColor"
-          d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"
-        />
-      </svg>
-      <input
-        type="search"
-        placeholder="Search for restaurants, dishes or cuisines"
-        aria-label="Search for restaurants, dishes or cuisines"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-controls={listId}
-        aria-expanded={open && suggestions.length > 0}
-        value={q}
-        autoFocus={autoFocus}
-        onInput={(e) => {
-          setQ((e.target as HTMLInputElement).value);
-          setOpen(true);
-          setActive(-1);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setActive((a) => Math.min(suggestions.length - 1, a + 1));
-          }
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setActive((a) => Math.max(-1, a - 1));
-          }
-          if (e.key === 'Escape') setOpen(false);
-        }}
-      />
-      {open && suggestions.length > 0 && (
-        <ul class="suggest" role="listbox" id={listId}>
-          {suggestions.map((s, i) => (
-            <li key={s.href} role="option" aria-selected={i === active}>
-              <a
-                href={s.href}
-                class={i === active ? 'on' : ''}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  go(s.href);
-                }}
-              >
-                <Photo photo={s.photo} w={48} h={48} alt="" class="suggest-img" />
-                <span>
-                  <strong>
-                    {s.veg !== null && <VegMark veg={s.veg} />} {s.label}
-                  </strong>
-                  <small>{s.kind}</small>
-                </span>
-              </a>
-            </li>
-          ))}
-          <li>
-            <a
-              href={`/search?q=${encodeURIComponent(q)}`}
-              class="suggest-all"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                go(`/search?q=${encodeURIComponent(q.trim())}`);
-              }}
-            >
-              See all results for “{q.trim()}”
-            </a>
-          </li>
-        </ul>
-      )}
-    </form>
-  );
-}
-
 function UserMenu() {
   const s = useStore(session);
   const [open, setOpen] = useState(false);
@@ -505,8 +374,8 @@ export function Footer() {
         </div>
         <div>
           <h4>For partners</h4>
-          <Link href="/login?role=restaurant">Restaurant dashboard</Link>
-          <Link href="/login?role=rider">Ride with TOMATO</Link>
+          <Link href="/login">Restaurant partner login</Link>
+          <Link href="/login">Rider login</Link>
           <a href="/docs">Developer API</a>
         </div>
         <div>

@@ -4,7 +4,7 @@ import { catalog } from '../lib/catalog';
 import { photoUrl } from '../lib/format';
 import { onLinkClick } from '../lib/router';
 import { useStore } from '../lib/store';
-import { toasts } from '../lib/toast';
+import { toast, toasts } from '../lib/toast';
 
 export function Link({
   href,
@@ -391,4 +391,67 @@ export function useTitle(title: string) {
   useEffect(() => {
     document.title = title ? `${title} · TOMATO` : 'TOMATO — Good food. Delivered fresh.';
   }, [title]);
+}
+
+/** Put text on the clipboard: Clipboard API, or a hidden text area on older or non-secure pages. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to the fallback */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-1000px';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+/**
+ * "Code: TOMATO50 [Copy]". Copies the exact code (it does not apply it), shows
+ * "Copied ✓" for a moment and a "Code copied!" toast. Each button keeps its own state.
+ */
+export function CopyCode({ code, label = 'Code' }: { code: string; label?: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const timer = useRef<number>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const ok = await copyText(code);
+    setState(ok ? 'copied' : 'failed');
+    toast(ok ? 'Code copied!' : `Couldn’t copy. The code is ${code}`, ok ? 'ok' : 'error', 2200);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setState('idle'), 2000);
+  };
+  return (
+    <span class="copy-code">
+      <span>
+        {label}: <strong class="copy-code-value">{code}</strong>
+      </span>
+      <button
+        type="button"
+        class={`copy-btn ${state === 'copied' ? 'is-copied' : ''}`}
+        onClick={copy}
+        aria-label={state === 'copied' ? `Copied ${code}` : `Copy coupon code ${code}`}
+      >
+        {state === 'copied' ? 'Copied ✓' : 'Copy'}
+      </button>
+    </span>
+  );
 }

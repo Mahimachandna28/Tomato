@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { addToCart, cart, defaultOptions, itemQuantity, setQuantity, unitPrice } from '../lib/cart';
 import { catalog } from '../lib/catalog';
-import { rupees } from '../lib/format';
+import { offerCode, rupees } from '../lib/format';
 import { navigate } from '../lib/router';
 import { createStore, useStore } from '../lib/store';
 import { toast } from '../lib/toast';
 import type { Catalog, MenuItem, OptionGroup, Restaurant } from '../lib/types';
-import { AREA_CITIES, deliveryPoint, locationPicker } from '../lib/location';
+import { locationPicker } from '../lib/location';
 import { Empty, Link, Modal, Photo, Rating, Stepper, VegMark } from './ui';
 
 // ------------------------------------------------------------- add-to-cart flow
@@ -23,6 +23,12 @@ const conflict = createStore<{
 function tryAdd(r: Restaurant, item: MenuItem, options: Record<string, string[]>, qty: number): boolean {
   if (!r.is_open) {
     toast(`${r.name} is closed right now`, 'error');
+    return false;
+  }
+  // Same rule as the restaurant list and checkout: only kitchens that deliver to the address.
+  if (r.serviceable === false) {
+    toast(`${r.name} doesn’t deliver to your selected address`, 'error');
+    locationPicker.set(true);
     return false;
   }
   if (!item.is_available) {
@@ -55,6 +61,12 @@ export function AddControl({
   const c = useStore(cart);
   const qty = itemQuantity(c, item.id);
   if (!item.is_available) return <span class="add-btn add-off">Sold out</span>;
+  if (restaurant.unavailable_reason === 'OUT_OF_DELIVERY_AREA' || restaurant.unavailable_reason === 'INACTIVE')
+    return (
+      <span class="add-btn add-off" title={`${restaurant.name} doesn’t deliver to your selected address`}>
+        Unavailable
+      </span>
+    );
   if (qty > 0 && !item.options.length) {
     const line = c.lines.find((l) => l.menu_item_id === item.id)!;
     return (
@@ -210,40 +222,22 @@ export function CartConflict() {
 // ------------------------------------------------------------- empty area
 
 /** Shown when no restaurant delivers to the chosen point: never fall back to another city's list. */
+/** Nothing delivers to the selected address: never fall back to another city's restaurants. */
 export function NoDelivery({ data, label }: { data: Catalog; label: string }) {
   const nearest = data.location?.nearest_city ?? null;
-  const city = nearest ? AREA_CITIES.find((c) => c.slug === nearest.slug) : undefined;
-  const first = city?.areas[0];
   return (
     <Empty
-      title={`No restaurants deliver to ${label} yet`}
+      title="Sorry! We’re not serving this area yet."
       text={
         nearest
-          ? `TOMATO’s demo kitchens deliver in 20 cities across India. The closest to this address is ${nearest.name}, about ${nearest.distance_km} km away.`
-          : 'None of our demo kitchens deliver to this address. Try another address or area.'
+          ? `No TOMATO kitchen delivers to ${label} yet. Our nearest service area is ${nearest.name}, about ${nearest.distance_km} km away.`
+          : `No TOMATO kitchen delivers to ${label} yet. Try another delivery address.`
       }
       action={
         <div class="empty-actions">
           <button type="button" class="btn btn-primary" onClick={() => locationPicker.set(true)}>
-            Change delivery location
+            Change delivery address
           </button>
-          {first && (
-            <button
-              type="button"
-              class="btn btn-light"
-              onClick={() =>
-                deliveryPoint.set({
-                  lat: first.lat,
-                  lng: first.lng,
-                  label: first.name,
-                  detail: first.area,
-                  source: 'locality',
-                })
-              }
-            >
-              Browse {city!.name} instead
-            </button>
-          )}
         </div>
       }
     />
@@ -253,12 +247,13 @@ export function NoDelivery({ data, label }: { data: Catalog; label: string }) {
 // ------------------------------------------------------------------- cards
 
 export function RestaurantCard({ r }: { r: Restaurant }) {
+  const coupons = useStore(catalog).data?.coupons;
   const closed = !r.is_open || !r.serviceable;
   return (
     <Link href={`/restaurant/${r.slug}`} class={`rcard ${closed ? 'rcard-closed' : ''}`}>
       <div class="rcard-media">
         <Photo photo={r.image} w={400} h={250} alt={`Food at ${r.name}`} />
-        {r.offer && <span class="rcard-offer">{r.offer.split(' · ')[0]}</span>}
+        {offerCode(r.offer, coupons).show && <span class="rcard-offer">{r.offer!.split(' · ')[0]}</span>}
         {closed && <span class="rcard-flag">{!r.is_open ? 'Closed now' : 'Too far to deliver'}</span>}
         {r.veg_only && <span class="rcard-veg">Pure veg</span>}
       </div>

@@ -84,6 +84,26 @@ export const storefrontPaths = {
       responses: { '200': json('Restaurant and menu items with customisation options'), '404': errors['404'] },
     },
   },
+  '/api/search': {
+    get: {
+      tags: ['Storefront'],
+      summary: 'Search dishes, restaurants and cuisines that deliver to a point',
+      description:
+        'Case-insensitive; matches word prefixes, parts of words and small typos. Only restaurants that can take an order for the point right now (active, open, point inside their own delivery radius) and their dishes are searched: the same rule as GET /api/catalog and checkout. Returns dishes (with restaurant, price, veg flag and a small thumbnail URL), restaurants and categories.',
+      parameters: [
+        { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 1, maxLength: 80 } },
+        { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+        { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
+        {
+          name: 'limit',
+          in: 'query',
+          required: false,
+          schema: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
+        },
+      ],
+      responses: { '200': json('{query, location, dishes, restaurants, categories, total}'), '400': errors['400'] },
+    },
+  },
   '/api/checkout/quote': {
     post: {
       tags: ['Storefront'],

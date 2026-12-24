@@ -82,7 +82,7 @@ export function GoogleSignIn({ next }: { next: string | null }) {
             <span>{going ? 'Redirecting to Google…' : 'Continue with Google'}</span>
           </a>
           <div class="social-or" role="separator">
-            <span>or</span>
+            <span>or continue with email</span>
           </div>
         </>
       )}

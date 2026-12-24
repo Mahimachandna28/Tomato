@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../http/errors';
-import { CATALOG, COUPONS, customization } from './data';
+import { CATALOG, COUPONS, couponIsLive, customization } from './data';
 import type { MenuItemRow } from './service';
 
 const uuid = z.string().uuid();
@@ -113,6 +113,7 @@ export function priceCart(
   if (input.coupon) {
     const c = COUPONS.get(input.coupon);
     if (!c) coupon = { code: input.coupon, valid: false, message: 'This coupon code is not valid' };
+    else if (!couponIsLive(c)) coupon = { code: c.code, valid: false, message: `${c.code} has expired` };
     else if (subtotal < c.min_subtotal) {
       coupon = {
         code: c.code,

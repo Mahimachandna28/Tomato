@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
-import { SearchBox } from '../components/chrome';
+import { SearchBox } from '../components/search';
 import { DishCard, NoDelivery, RestaurantCard } from '../components/shop';
-import { CardSkeleton, Link, Mascot, Notice, Photo, useTitle } from '../components/ui';
+import { CardSkeleton, CopyCode, Link, Mascot, Notice, Photo, useTitle } from '../components/ui';
 import { catalog, loadCatalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
 import { deliveryPoint } from '../lib/location';
@@ -167,7 +167,10 @@ export function HomePage() {
             </div>
           </Section>
 
-          <Section title="Offers for you" sub="Apply at checkout. Amounts are verified by our servers.">
+          <Section
+            title="Offers for you"
+            sub="Copy a code and apply it at checkout. Amounts are verified by our servers."
+          >
             <div class="offers">
               {(data?.coupons ?? []).map((c, i) => (
                 <div key={c.code} class={`offer offer-${i % 3}`}>
@@ -180,7 +183,7 @@ export function HomePage() {
                     </p>
                   </div>
                   <span class="offer-code">
-                    Use <strong>{c.code}</strong>
+                    <CopyCode code={c.code} />
                   </span>
                 </div>
               ))}

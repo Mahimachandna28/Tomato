@@ -44,3 +44,14 @@ export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; ln
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The coupon code a restaurant's offer line mentions ("… · code TOMATO50"), and
+ * whether the offer can be shown: an offer naming a code that is not live
+ * (switched off or expired, so absent from the catalogue's coupons) is hidden.
+ */
+export function offerCode(offer: string | null, live: { code: string }[] | undefined) {
+  const code = offer?.match(/\bcode\s+([A-Z0-9]{3,20})\b/)?.[1] ?? null;
+  const show = !!offer && (!code || !live || live.some((c) => c.code === code));
+  return { code: show ? code : null, show };
+}

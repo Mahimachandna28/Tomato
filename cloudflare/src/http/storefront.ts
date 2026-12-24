@@ -39,6 +39,12 @@ const slug = z.string().regex(/^[a-z0-9-]{1,80}$/, 'invalid restaurant');
 const point = z
   .object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) })
   .partial();
+const SearchQuery = z.object({
+  q: z.string().trim().min(1, 'Type something to search').max(80),
+  lat: z.coerce.number({ invalid_type_error: 'lat of the delivery point is required' }).min(-90).max(90),
+  lng: z.coerce.number({ invalid_type_error: 'lng of the delivery point is required' }).min(-180).max(180),
+  limit: z.coerce.number().int().min(1).max(30).default(12),
+});
 const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) });
 
 function at(q: z.infer<typeof point>) {
@@ -55,6 +61,12 @@ export function registerStorefront(app: Hono<AppEnv>) {
     const q = parse(point, c.req.query());
     c.header('Cache-Control', 'public, max-age=30');
     return c.json(await catalogService.all(c.env.DB, cfg(c), at(q)));
+  });
+  // Food search for the delivery point: only restaurants that deliver there now.
+  app.get('/api/search', async (c) => {
+    const q = parse(SearchQuery, c.req.query());
+    c.header('Cache-Control', 'public, max-age=30');
+    return c.json(await catalogService.search(c.env.DB, cfg(c), { lat: q.lat, lng: q.lng }, q.q, q.limit));
   });
   app.get('/api/catalog/restaurants/:slug', async (c) => {
     const q = parse(point, c.req.query());

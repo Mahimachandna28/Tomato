@@ -22,6 +22,10 @@ export interface Coupon {
   value: number;
   max_discount?: number;
   min_subtotal: number;
+  /** false = switched off; omitted = live */
+  active?: boolean;
+  /** ISO date-time after which the code no longer works; omitted = no end date */
+  valid_until?: string;
 }
 export interface SeedItem {
   slug: string;
@@ -69,4 +73,14 @@ export const CATALOG = catalog as unknown as {
 };
 
 export const COUPONS = new Map(CATALOG.coupons.map((c) => [c.code, c]));
+
+/** Is the coupon live at `now`? Switched-off and expired codes are neither shown nor accepted. */
+export function couponIsLive(c: Coupon, now = Date.now()): boolean {
+  return c.active !== false && (!c.valid_until || Date.parse(c.valid_until) > now);
+}
+
+/** Coupons customers can use right now, for the storefront's offer banners and coupon list. */
+export function liveCoupons(now = Date.now()): Coupon[] {
+  return CATALOG.coupons.filter((c) => couponIsLive(c, now));
+}
 export const customization = (key: string | null): OptionGroup[] => (key ? (CATALOG.customizations[key] ?? []) : []);

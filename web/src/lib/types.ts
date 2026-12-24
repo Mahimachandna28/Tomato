@@ -54,6 +54,8 @@ export interface Restaurant {
   distance_km: number | null;
   delivery_minutes: { min: number; max: number };
   serviceable: boolean;
+  /** why it can't take an order for the delivery point now (null = it can) */
+  unavailable_reason?: 'INACTIVE' | 'CLOSED' | 'OUT_OF_DELIVERY_AREA' | null;
   /** Fields below come from migration 0007 (India catalogue); older backends omit them. */
   delivery_radius_km?: number;
   is_active?: boolean;

@@ -6,11 +6,12 @@ import { catalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
 import { ManualAddressForm } from '../components/address-form';
 import { pointFromSaved } from '../lib/address';
-import { deliveryPoint } from '../lib/location';
+import { serviceability } from '../../../cloudflare/src/catalog/serviceability';
+import { deliveryPoint, locationPicker } from '../lib/location';
 import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
-import type { Address, Order, Quote } from '../lib/types';
+import type { Address, Order, Quote, Restaurant } from '../lib/types';
 
 function CouponBox({
   value,
@@ -143,6 +144,27 @@ export function CartPage() {
   return (
     <main id="main" class="container page">
       <h1>Your cart</h1>
+      {data?.location && !data.restaurants.some((r) => r.id === c.restaurant_id) && (
+        <div class="recover" role="alert">
+          <strong>{c.restaurant_name} doesn’t deliver to your selected address right now.</strong>
+          <span>Change your delivery address, or clear the cart and pick a restaurant near you.</span>
+          <div class="recover-actions">
+            <button type="button" class="btn btn-sm btn-light" onClick={() => locationPicker.set(true)}>
+              Change delivery address
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              onClick={() => {
+                clearCart();
+                navigate('/');
+              }}
+            >
+              Find restaurants near you
+            </button>
+          </div>
+        </div>
+      )}
       <div class="checkout-grid">
         <div class="panel">
           <div class="panel-head">
@@ -225,21 +247,60 @@ export function CheckoutPage() {
   const [placing, setPlacing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  // The cart's restaurant (location, radius, open/active) for the delivery check.
+  const [rest, setRest] = useState<Restaurant | null>(null);
+  // Set when the server refuses the checkout for this restaurant and address.
+  const [refused, setRefused] = useState<'OUT_OF_DELIVERY_AREA' | 'RESTAURANT_CLOSED' | null>(null);
+
+  // The delivery point changed elsewhere (location picker): follow it, so checkout
+  // always uses the coordinates the customer is browsing with.
+  useEffect(() => {
+    if (!addresses) return;
+    setRefused(null);
+    const saved = point.addressId && addresses.find((a) => a.id === point.addressId);
+    if (saved) setAddrId(saved.id);
+    else if (point.source === 'manual' && point.address) setAddrId('active');
+    else if (point.source === 'gps') setAddrId('gps');
+    else if (
+      !addresses.some(
+        (a) => a.id === addrId && Math.abs(a.lat - point.lat) < 1e-4 && Math.abs(a.lng - point.lng) < 1e-4,
+      )
+    )
+      setAddrId('new');
+  }, [point.lat, point.lng, point.addressId]);
+
+  useEffect(() => {
+    if (!c.restaurant_slug) return;
+    const p = deliveryPoint.get();
+    api<{ restaurant: Restaurant }>(
+      'GET',
+      `/api/catalog/restaurants/${c.restaurant_slug}?lat=${p.lat}&lng=${p.lng}`,
+      undefined,
+      { auth: false },
+    )
+      .then((r) => setRest(r.restaurant))
+      .catch(() => setRest(null));
+  }, [c.restaurant_slug]);
 
   useEffect(() => {
     api<{ addresses: Address[] }>('GET', '/api/me/addresses')
       .then((r) => {
         setAddresses(r.addresses);
-        // start from the active delivery location; never swap a typed address for another one
+        // Start from the delivery point the customer browsed with, so the
+        // restaurants they saw and checkout use the same coordinates. Never
+        // swap it for a saved address the cart's restaurant can't deliver to.
         const p = deliveryPoint.get();
         const active = p.addressId && r.addresses.find((a) => a.id === p.addressId);
         if (active) return setAddrId(active.id);
         if (p.source === 'manual') return setAddrId('active');
         if (p.source === 'gps') return setAddrId('gps');
-        const def = r.addresses.find((a) => a.is_default) ?? r.addresses[0];
-        if (def) {
-          setAddrId(def.id);
-          deliveryPoint.set(pointFromSaved(def));
+        const near = r.addresses
+          .map((a) => ({ a, d: Math.hypot(a.lat - p.lat, (a.lng - p.lng) * Math.cos((p.lat * Math.PI) / 180)) }))
+          .filter((x) => x.d * 111.32 <= 3) // within ~3 km of the area they picked
+          .sort((x, y) => x.d - y.d)[0]?.a;
+        if (near) {
+          setAddrId(near.id);
+          deliveryPoint.set(pointFromSaved(near));
         }
       })
       .catch(() => setAddresses([]));
@@ -307,10 +368,33 @@ export function CheckoutPage() {
   const listed = catalogData?.location;
   const sameSpot =
     !!address && !!listed && Math.abs(listed.lat - address.lat) < 1e-4 && Math.abs(listed.lng - address.lng) < 1e-4;
-  const tooFar = sameSpot && !catalogData!.restaurants.some((r) => r.id === c.restaurant_id);
+  // Same rule as the server (shared serviceability.ts): the restaurant's own radius around its location.
+  const svc = rest && address ? serviceability(rest, address) : null;
+  const tooFar =
+    refused === 'OUT_OF_DELIVERY_AREA' ||
+    (svc
+      ? svc.reason === 'OUT_OF_DELIVERY_AREA'
+      : sameSpot && !catalogData!.restaurants.some((r) => r.id === c.restaurant_id));
+  const closedNow = refused === 'RESTAURANT_CLOSED' || svc?.reason === 'CLOSED' || svc?.reason === 'INACTIVE';
+  const outside = (a: { lat: number; lng: number }) =>
+    !!rest && serviceability(rest, a).reason === 'OUT_OF_DELIVERY_AREA';
+  const browseHere = () => {
+    if (address)
+      deliveryPoint.set({
+        lat: address.lat,
+        lng: address.lng,
+        label: address.label,
+        detail: address.address,
+        source: 'manual',
+        address: address.address,
+      });
+    clearCart();
+    navigate('/');
+  };
   const phoneOk = PHONE.test(contact.phone.replace(/[\s-]/g, ''));
   const choose = (id: string) => {
     setAddrId(id);
+    setRefused(null);
     const a = addresses?.find((x) => x.id === id);
     if (a) deliveryPoint.set(pointFromSaved(a));
   };
@@ -352,7 +436,9 @@ export function CheckoutPage() {
       clearCart();
       navigate(`/orders/${res.order.id}?pay=1`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'PRICE_CHANGED') {
+      if (e instanceof ApiError && (e.code === 'OUT_OF_DELIVERY_AREA' || e.code === 'RESTAURANT_CLOSED')) {
+        setRefused(e.code);
+      } else if (e instanceof ApiError && e.code === 'PRICE_CHANGED') {
         setQuote((e.details as { quote: Quote }).quote);
         setErr('Prices changed since you opened checkout. Please review the new total and place the order again.');
       } else setErr(errorText(e));
@@ -378,6 +464,7 @@ export function CheckoutPage() {
                     <span>
                       <strong>{a.label}</strong>
                       <small>{a.address}</small>
+                      {outside(a) && <small class="addr-out">Outside {c.restaurant_name}’s delivery area</small>}
                     </span>
                   </label>
                 ))}
@@ -546,16 +633,43 @@ export function CheckoutPage() {
             !quoteErr && <Spinner label="Calculating your bill" />
           )}
           {err && <Notice kind="error">{err}</Notice>}
-          {tooFar && (
-            <Notice kind="warn">
-              {c.restaurant_name} doesn’t deliver to this address. Choose another address, or pick a restaurant near it.
-            </Notice>
+          {(tooFar || closedNow) && (
+            <div class="recover" role="alert">
+              <strong>
+                {closedNow
+                  ? `${c.restaurant_name} isn’t accepting orders right now.`
+                  : `${c.restaurant_name} doesn’t deliver to ${address?.label === 'Home' ? 'this address' : (address?.label ?? 'this address')}.`}
+              </strong>
+              <span>
+                {closedNow
+                  ? 'Your cart is saved. Pick another restaurant near you, or try again later.'
+                  : `It delivers within ${rest?.delivery_radius_km ?? ''} km of ${rest?.locality ?? 'its kitchen'}${rest?.city ? `, ${rest.city}` : ''}. Choose an address it serves, or order from a restaurant near this address.`}
+              </span>
+              <div class="recover-actions">
+                {!closedNow && (
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-light"
+                    onClick={() => {
+                      setRefused(null);
+                      locationPicker.set(true);
+                    }}
+                  >
+                    Change delivery address
+                  </button>
+                )}
+                <button type="button" class="btn btn-sm btn-primary" onClick={browseHere}>
+                  {closedNow ? 'Browse other restaurants' : 'Find restaurants near this address'}
+                </button>
+              </div>
+              <small class="muted">Choosing another restaurant clears your current cart.</small>
+            </div>
           )}
           <button
             type="button"
             class="btn btn-primary btn-block btn-lg"
             onClick={place}
-            disabled={placing || !quote || !!quoteErr || tooFar}
+            disabled={placing || !quote || !!quoteErr || tooFar || closedNow}
           >
             {placing ? 'Placing order…' : quote ? `Place order & pay ${rupees(quote.total)}` : 'Place order'}
           </button>

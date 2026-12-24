@@ -259,6 +259,15 @@
       "min_subtotal": 599
     },
     {
+      "code": "DIWALI150",
+      "title": "Flat ₹150 off",
+      "description": "Festive offer on orders above ₹699 (ended)",
+      "type": "flat",
+      "value": 150,
+      "min_subtotal": 699,
+      "valid_until": "2025-11-05T18:29:59Z"
+    },
+    {
       "code": "FREEDEL",
       "title": "Free delivery",
       "description": "On orders above ₹299",

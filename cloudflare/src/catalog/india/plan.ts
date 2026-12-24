@@ -207,12 +207,13 @@ export interface IndiaRestaurant {
 
 const TIER_PRICE = { 1: 1, 2: 0.92, 3: 0.85 } as const;
 const TIER_FEE = { 1: [29, 39, 49], 2: [25, 29, 35], 3: [19, 25, 29] } as const;
+// Offers name only coupons that exist in catalog.json (and that checkout accepts).
 const OFFERS = [
-  '20% off up to ₹100 with WELCOME20',
-  'Free delivery over ₹299',
-  'Flat ₹50 off over ₹399 with FLAT50',
-  '20% off up to ₹100 with WELCOME20',
-  'Free delivery over ₹299',
+  '50% off up to ₹100 · code TOMATO50',
+  'Free delivery above ₹299 · code FREEDEL',
+  'Flat ₹120 off above ₹599 · code FLAT120',
+  '50% off up to ₹100 · code TOMATO50',
+  'Free delivery above ₹299 · code FREEDEL',
   '',
 ];
 const STREETS = ['Main Road', 'Market Road', 'High Street', 'Station Road', 'Link Road', 'Ring Road', 'Club Road'];
