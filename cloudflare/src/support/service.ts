@@ -34,6 +34,21 @@ class AiDeadlineError extends Error {
   }
 }
 
+/**
+ * For a request the provider refused as malformed (400/404/413/422), its error type and
+ * message describe the request shape and are needed to fix it. Auth failures (401/403)
+ * are never detailed.
+ */
+function requestProblem(err: unknown): Record<string, string> {
+  const e = err as { status?: unknown; error?: { error?: { type?: unknown; message?: unknown } } };
+  if (typeof e?.status !== 'number' || ![400, 404, 413, 422].includes(e.status)) return {};
+  const body = e.error?.error;
+  return {
+    provider_error_type: String(body?.type ?? ''),
+    provider_error: String(body?.message ?? '').slice(0, 300),
+  };
+}
+
 /** Maps a provider exception to a stable, secret-free fallback reason. */
 export function providerFailureReason(err: unknown): string {
   const e = err as { name?: string; status?: unknown; message?: string };
@@ -261,6 +276,7 @@ export async function askSupport(
         reason: failure,
         err_name: (err as Error)?.name,
         status: (err as { status?: unknown })?.status ?? null,
+        ...requestProblem(err),
       });
     } finally {
       clearTimeout(timer);
