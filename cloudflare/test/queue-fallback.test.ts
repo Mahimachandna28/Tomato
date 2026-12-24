@@ -126,3 +126,22 @@ describe('dispatch when the queue is unavailable', () => {
     expect(offer.order_id).toBe(o.id);
   });
 });
+
+describe('dispatch when the queue is unavailable: retries', () => {
+  it('no rider at READY: the direct fallback retries with backoff and offers once a rider comes online', async () => {
+    await parkAllRiders();
+    const a = await actors({ riders: 1, restaurants: 1, customers: 1 });
+    const rider = a.riders[0]!;
+    await call('POST', `/api/riders/${rider.id}/location`, { token: rider.token, body: { lat: 10, lng: 10 } });
+    await breakQueue();
+    const o = await readyOrder(a);
+    // the first direct attempt finds nobody; the rider comes back within the backoff window
+    await new Promise((r) => setTimeout(r, 500));
+    await call('POST', `/api/riders/${rider.id}/location`, {
+      token: rider.token,
+      body: { lat: 28.6315, lng: 77.2167 },
+    });
+    const offer = await waitForOffer(rider, o.id, 12_000);
+    expect(offer.order_id).toBe(o.id);
+  });
+});

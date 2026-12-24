@@ -67,10 +67,7 @@ export class DispatchCoordinator extends DurableObject<Env> {
             log('warn', 'queue send failed; dispatching directly', { order_id: job.order_id, err: String(err) });
           }
         }
-        // Delayed retries wait for the per-minute cron sweep, which re-dispatches
-        // READY orders without a live offer (and comes back here).
-        if (delaySeconds) return;
-        this.ctx.waitUntil(this.directDispatch(msg));
+        this.ctx.waitUntil(this.directDispatch(msg, delaySeconds ?? 0));
       },
     };
   }
@@ -82,18 +79,38 @@ export class DispatchCoordinator extends DurableObject<Env> {
   /**
    * Fallback when the queue refuses messages: the same dispatch the queue
    * consumer runs, under the same order lock, started after the current
-   * operation releases its locks.
+   * operation releases its locks, with the consumer's retry schedule when no
+   * rider is free (2, 4, 8, 16, 30 s ... up to DISPATCH_MAX_QUEUE_RETRIES;
+   * after that the per-minute cron sweep keeps trying).
    */
-  private async directDispatch(job: DispatchJob): Promise<void> {
+  private readonly directInFlight = new Set<string>();
+
+  private async directDispatch(job: DispatchJob, delaySeconds: number): Promise<void> {
+    // One retry loop per order: the cron sweep re-triggers stuck orders every minute.
+    if (this.directInFlight.has(job.order_id)) return;
+    this.directInFlight.add(job.order_id);
+    const max = loadConfig(this.env).dispatchMaxQueueRetries;
+    let attempt = job.attempt;
+    let wait = delaySeconds;
     try {
-      const res = await this.dispatch(job.order_id);
-      log('info', 'dispatch job (direct, queue unavailable)', {
-        order_id: job.order_id,
-        trigger: job.trigger,
-        result: res.ok ? res.value.kind : 'error',
-      });
+      for (;;) {
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000));
+        const res = await this.dispatch(job.order_id);
+        const kind = res.ok ? res.value.kind : 'error';
+        log('info', 'dispatch job (direct, queue unavailable)', {
+          order_id: job.order_id,
+          trigger: job.trigger,
+          attempt,
+          result: kind,
+        });
+        if (kind !== 'no_candidates' || attempt >= max) return;
+        wait = Math.min(30, 2 ** attempt);
+        attempt++;
+      }
     } catch (err) {
       log('error', 'direct dispatch failed; cron recovery will retry', { order_id: job.order_id, err: String(err) });
+    } finally {
+      this.directInFlight.delete(job.order_id);
     }
   }
 

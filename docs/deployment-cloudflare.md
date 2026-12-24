@@ -69,9 +69,10 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
 - **When the queue refuses messages** (for example the Queues free-tier limit of
   10,000 operations a day, which is per account): the coordinator skips the
   queue for 60 s and runs the same `dispatch` itself, under the same order lock,
-  after the current operation releases its locks. Delayed retries wait for the
-  per-minute cron sweep, which re-dispatches READY orders without a live offer
-  the same way. Offers are not reservations on either path; accept enforces
+  after the current operation releases its locks, with the consumer's retry
+  schedule when no rider is free (2, 4, 8, 16, 30 s …, one retry loop per
+  order); the per-minute cron sweep still re-dispatches READY orders without a
+  live offer. Offers are not reservations on either path; accept enforces
   capacity (`test/queue-fallback.test.ts`).
 - **Why keyed, not global.** A D1 round trip takes ~30–40 ms and an operation
   makes 4–9 of them, so one global lock capped the coordinator at ~4–6
