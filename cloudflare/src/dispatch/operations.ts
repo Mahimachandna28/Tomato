@@ -473,9 +473,11 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
       .prepare(
         `SELECT count(*) AS n FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
           WHERE o.status = 'READY' AND o.assigned_rider_id IS NULL
-            AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?`,
+            AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?
+            AND r.is_eval = ?`,
       )
-      .bind(box.minLat, box.maxLat, box.minLng, box.maxLng)
+      // Realm isolation: surge demand counts only orders from the same realm (evaluator or real).
+      .bind(box.minLat, box.maxLat, box.minLng, box.maxLng, order.is_eval)
       .first<{ n: number }>();
     const surge = computeSurge(
       Math.max(1, demand?.n ?? 0),

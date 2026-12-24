@@ -143,3 +143,83 @@ describe('surge-aware dispatch (bonus)', () => {
     expect(JSON.parse(ev!.payload)).not.toHaveProperty('surge');
   });
 });
+
+describe('surge demand is isolated between the evaluator and real realms', () => {
+  /** Turns a freshly created (evaluator) actor set into real-realm actors. */
+  async function makeReal(a: Awaited<ReturnType<typeof actors>>) {
+    await db().batch([
+      ...a.riders.map((r) => db().prepare('UPDATE riders SET is_eval = 0 WHERE id = ?').bind(r.id)),
+      ...a.restaurants.map((r) => db().prepare('UPDATE restaurants SET is_eval = 0 WHERE id = ?').bind(r.id)),
+      ...a.customers.map((c) => db().prepare('UPDATE customers SET is_eval = 0 WHERE id = ?').bind(c.id)),
+    ]);
+  }
+
+  /**
+   * Three READY, unassigned orders of the "other" realm wait at the same spot as one READY order of the
+   * "own" realm. Only the own realm's rider comes online; its offer must see a demand of 1, not 4.
+   */
+  async function surgeSeenBy(ownRealm: 'real' | 'eval') {
+    await parkAllRiders();
+    const own = await actors({ riders: 1, restaurants: 1, customers: 1, rider_capacity: 1 });
+    const other = await actors({ riders: 1, restaurants: 1, customers: 1, rider_capacity: 1 });
+    await makeReal(ownRealm === 'real' ? own : other);
+    await moveRestaurant(own.restaurants[0]!.id, NEAR);
+    await moveRestaurant(other.restaurants[0]!.id, { lat: NEAR.lat + 0.0005, lng: NEAR.lng });
+    // nobody online while the orders become READY
+    await db().prepare("UPDATE riders SET status = 'OFFLINE', last_seen_at = 0").run();
+    for (let i = 0; i < 3; i++) await readyOrder(other);
+    const mine = await readyOrder(own);
+    const realms = await db()
+      .prepare(
+        `SELECT r.is_eval, count(*) AS n FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+          WHERE o.status = 'READY' AND o.assigned_rider_id IS NULL GROUP BY r.is_eval ORDER BY r.is_eval`,
+      )
+      .all<{ is_eval: number; n: number }>();
+    // both realms really have waiting demand in the same area
+    expect(realms.results).toEqual(
+      ownRealm === 'real'
+        ? [
+            { is_eval: 0, n: 1 },
+            { is_eval: 1, n: 3 },
+          ]
+        : [
+            { is_eval: 0, n: 3 },
+            { is_eval: 1, n: 1 },
+          ],
+    );
+    await place(own.riders[0]!.id, own.riders[0]!.token, NEAR.lat + 0.002, NEAR.lng);
+    unwrap(await coordinator(env).dispatch(mine.id));
+    await sleep(200);
+    const offer = await db()
+      .prepare('SELECT surge_level, rider_id FROM delivery_offers WHERE order_id = ? ORDER BY created_at LIMIT 1')
+      .bind(mine.id)
+      .first<{ surge_level: number; rider_id: string }>();
+    expect(offer!.rider_id).toBe(own.riders[0]!.id);
+    // the other realm's orders were never offered to this rider
+    const leaked = await db()
+      .prepare(
+        `SELECT count(*) AS n FROM delivery_offers d JOIN orders o ON o.id = d.order_id
+          WHERE d.rider_id = ? AND o.restaurant_id = ?`,
+      )
+      .bind(own.riders[0]!.id, other.restaurants[0]!.id)
+      .first<{ n: number }>();
+    expect(leaked!.n).toBe(0);
+    const ev = await db()
+      .prepare("SELECT payload FROM order_events WHERE order_id = ? AND type = 'dispatch.offer_created'")
+      .bind(mine.id)
+      .first<{ payload: string }>();
+    return { level: offer!.surge_level, payload: JSON.parse(ev!.payload) as Record<string, unknown> };
+  }
+
+  it('evaluator READY orders do not raise surge for a real order', async () => {
+    const { level, payload } = await surgeSeenBy('real');
+    expect(level).toBe(1); // 1 real READY order / 1 free real rider (was 4 when evaluator orders leaked in)
+    expect(payload).not.toHaveProperty('surge');
+  });
+
+  it('real READY orders do not raise surge for an evaluator order', async () => {
+    const { level, payload } = await surgeSeenBy('eval');
+    expect(level).toBe(1);
+    expect(payload).not.toHaveProperty('surge');
+  });
+});

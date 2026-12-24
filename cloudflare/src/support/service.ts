@@ -20,6 +20,36 @@ import { SupportTools } from './tools';
 const MAX_MODEL_TURNS = 6;
 const MAX_TOOL_CALLS = 12;
 
+/** Whole-conversation budget, so a slow provider cannot hold a support request open. */
+let deadlineOverrideMs: number | undefined;
+export function setAiDeadlineOverride(ms: number | undefined): void {
+  deadlineOverrideMs = ms;
+}
+const aiDeadlineMs = (conf: Config) => deadlineOverrideMs ?? Math.max(5_000, conf.aiTimeoutMs * 2);
+
+class AiDeadlineError extends Error {
+  constructor() {
+    super('AI provider exceeded the support response deadline');
+    this.name = 'AiDeadlineError';
+  }
+}
+
+/** Maps a provider exception to a stable, secret-free fallback reason. */
+export function providerFailureReason(err: unknown): string {
+  const e = err as { name?: string; status?: unknown; message?: string };
+  const name = e?.name ?? '';
+  if (err instanceof AiDeadlineError || /timeout|timedout|aborterror/i.test(name)) return 'provider_timeout';
+  if (typeof e?.status === 'number') {
+    if (e.status === 429 || e.status >= 500) return 'provider_unavailable';
+    return 'provider_rejected'; // 4xx: bad key, bad model, bad request
+  }
+  if (/connection/i.test(name)) return 'provider_unavailable';
+  const httpStatus = /AI provider HTTP (\d{3})/.exec(e?.message ?? '')?.[1];
+  if (httpStatus)
+    return Number(httpStatus) === 429 || Number(httpStatus) >= 500 ? 'provider_unavailable' : 'provider_rejected';
+  return 'provider_invalid_response';
+}
+
 type Classification = (DelayResult & { id: string }) | null;
 
 /** Tests inject a scripted provider. */
@@ -214,18 +244,28 @@ export async function askSupport(
   let answer = '';
   let classification: Classification = null;
   if (provider) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const r = await aiAnswer(provider, tools, scope, input.question, entries);
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new AiDeadlineError()), aiDeadlineMs(conf));
+      });
+      const r = await Promise.race([aiAnswer(provider, tools, scope, input.question, entries), deadline]);
       failure = r.failure;
       answer = r.answer;
       classification = r.classification;
     } catch (err) {
-      failure = 'provider_error';
+      failure = providerFailureReason(err);
+      // Error class and HTTP status only: provider messages can echo request details.
       log('warn', 'support AI provider failed; using fallback', {
         provider: provider.name,
-        err: (err as Error).message,
+        reason: failure,
+        err_name: (err as Error)?.name,
+        status: (err as { status?: unknown })?.status ?? null,
       });
+    } finally {
+      clearTimeout(timer);
     }
+    if (failure) log('info', 'support answered by fallback', { reason: failure });
   }
   if (failure) {
     entries.length = 0;

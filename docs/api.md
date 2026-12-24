@@ -174,7 +174,16 @@ Reconnect with `Last-Event-ID: <id>`: events after that id are replayed from `or
 
 * Tools: `getCustomerOrder(orderId, customerId)`, `getLatestRiderLocation(orderId, customerId)`, `getOrderTimeline(orderId, customerId)`, `classifyDelay(orderId)`. They read PostgreSQL/Redis and are bound to the authenticated customer and the requested order; any other id returns `ORDER_NOT_FOUND`.
 * `mode: "ai"` — the model's answer passed the grounding check (only ids, statuses and coordinates that appear in tool results).
-* `mode: "fallback"` — no provider, provider error/timeout/refusal, or a failed grounding check; the answer is composed deterministically from tool output. `fallback_reason` says which.
+* `mode: "fallback"`: there is no provider, the provider failed, or the grounding check failed. The answer is then composed deterministically from tool output, and `fallback_reason` says which case applied:
+  * `provider_disabled`: no provider is configured.
+  * Provider failures:
+    * `provider_timeout`: a single request, or the whole conversation, ran over time. The Cloudflare Worker limits the whole conversation to twice `AI_TIMEOUT_MS`.
+    * `provider_unavailable`: HTTP 429 or 5xx, or the provider could not be reached.
+    * `provider_rejected`: any other 4xx, for example a bad key or an unknown model.
+    * `provider_invalid_response`: the response could not be used.
+    * `provider_refusal` and `provider_truncated`: the model refused, or its answer was cut off.
+    * `tool_call_limit` and `turn_limit`: the model made too many tool calls or conversation turns.
+  * Grounding failures, `grounding_<rule>`: `no_successful_tool_call`, `empty_answer`, `answer_too_long`, `unknown_identifier`, `unsupported_status` or `unsupported_coordinate`. The Node service reports `provider_error` for all provider failures.
 * `classifyDelay` results are stored in `delay_classifications`; admins can list them at `GET /api/support/delays`.
 
 Configure with `AI_PROVIDER=anthropic` (official SDK; `AI_MODEL` defaults to `claude-opus-5-5`; key from `AI_API_KEY` or `ANTHROPIC_API_KEY`) or `AI_PROVIDER=openai` (+ `AI_API_KEY`, `AI_MODEL`, optional `AI_BASE_URL` for compatible endpoints).

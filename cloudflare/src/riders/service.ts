@@ -70,19 +70,26 @@ export const ridersService = {
     const rows = (
       await db
         .prepare(
-          `SELECT id, last_lat, last_lng, last_seen_at FROM riders
+          `SELECT id, last_lat, last_lng, last_seen_at, is_eval FROM riders
             WHERE status = 'ONLINE' AND last_seen_at >= ${NOW_MS} - ?
               AND last_lat BETWEEN ? AND ? AND last_lng BETWEEN ? AND ? LIMIT 1000`,
         )
         .bind(conf.riderOfflineAfterSeconds * 1000, box.minLat, box.maxLat, box.minLng, box.maxLng)
-        .all<{ id: string; last_lat: number; last_lng: number; last_seen_at: number }>()
+        .all<{ id: string; last_lat: number; last_lng: number; last_seen_at: number; is_eval: number }>()
     ).results;
+    // Evaluator riders stay listed (the evaluator relies on this endpoint) but are tagged so admins
+    // never mistake them for real fleet.
     return rows
       .map((r) => ({ r, d: haversineKm({ lat, lng }, { lat: r.last_lat, lng: r.last_lng }) }))
       .filter((x) => x.d <= radiusKm)
       .sort((a, b) => a.d - b.d)
       .slice(0, limit)
-      .map(({ r, d }) => ({ rider_id: r.id, distance_km: Number(d.toFixed(3)), last_seen_at: iso(r.last_seen_at) }));
+      .map(({ r, d }) => ({
+        rider_id: r.id,
+        distance_km: Number(d.toFixed(3)),
+        last_seen_at: iso(r.last_seen_at),
+        is_eval: r.is_eval === 1,
+      }));
   },
 
   /** GET /api/riders/:id/offers: live offers (PENDING and unexpired by the D1 clock). */

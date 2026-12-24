@@ -124,6 +124,14 @@ describe('location store', () => {
     expect(ids).not.toContain(stale!.id);
     const d = r.body.riders.map((x: { distance_km: number }) => x.distance_km);
     expect([...d].sort((x, y) => x - y)).toEqual(d);
+
+    // evaluator riders stay listed (the evaluator uses this endpoint) but are tagged; real riders are not
+    expect(r.body.riders.find((x: { rider_id: string }) => x.rider_id === near!.id).is_eval).toBe(true);
+    await db().prepare('UPDATE riders SET is_eval = 0 WHERE id = ?').bind(mid!.id).run();
+    const again = await call('GET', `/api/riders/nearby?lat=${NEAR.lat}&lng=${NEAR.lng}&radius_km=5`, {
+      token: admin,
+    });
+    expect(again.body.riders.find((x: { rider_id: string }) => x.rider_id === mid!.id).is_eval).toBe(false);
   });
 });
 

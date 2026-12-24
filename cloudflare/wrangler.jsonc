@@ -120,7 +120,11 @@
       "triggers": { "crons": ["* * * * *"] },
       "vars": {
         "EVAL_MODE": "true",
-        "AI_PROVIDER": "none",
+        // Claude through the Anthropic SDK; the key is the Worker secret AI_API_KEY
+        // (`wrangler secret put AI_API_KEY --env staging`). Without it, support answers
+        // fall back to deterministic text (fallback_reason: provider_disabled).
+        "AI_PROVIDER": "anthropic",
+        "AI_MODEL": "claude-opus-5-5",
         "OFFER_TTL_SECONDS": "30",
         "RIDER_OFFLINE_AFTER_SECONDS": "60",
         "PAYMENT_WEBHOOK_TOLERANCE_SECONDS": "300",

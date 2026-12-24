@@ -2,10 +2,48 @@
 
 A backend for food delivery dispatch and real-time order tracking. Customers place and pay for orders, restaurants prepare them, and a dispatch worker offers each READY order to the nearest eligible rider. Riders accept within 30 seconds and their GPS is streamed to the customer over Server-Sent Events with a live ETA. A support endpoint answers "where is my order?" with an LLM that can only use real backend data.
 
+## Live deployment (Cloudflare Workers)
+
+The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/), not the Node/Express service described further down.
+
+| | URL |
+| --- | --- |
+| Production | https://tomato-live.mahimachandna28.workers.dev |
+| Staging | https://tomato-live-staging.mahimachandna28.workers.dev |
+| API docs (OpenAPI) | `/docs` on either host (`/openapi.json` for the raw spec) |
+
+**How production is built:**
+- **Cloudflare Workers.** One Worker (Hono, TypeScript) serves the API, the SSE streams and the TOMATO web app from the same origin.
+- **D1 (SQLite)** is the database: users, orders, payments, offers, assignments, events and the catalogue. Schema changes are numbered migrations in `cloudflare/migrations`.
+- **Durable Objects.** A `DispatchCoordinator` provides keyed locks (one per order, one per rider). Offer accept, reject and expiry and order transitions are therefore serialised, and the exact 30-second offer expiry is a Durable Object alarm.
+- **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider.
+- **Rate limiting** uses Workers rate-limit bindings. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
+
+**Locations.** The Worker does not use Redis.
+- Rider positions are stored in D1. Nearby riders and restaurants are found with an indexed **bounding-box query** (latitude/longitude ranges) followed by exact **Haversine** distances.
+- **Redis GEO** is used only by the separate Node backend.
+
+**Tracking:**
+- `GET /api/orders/:id/track` is a **Server-Sent Events** stream of status changes, live rider positions and recalculated ETAs.
+- Each response is bounded to **25 seconds** and ends with `retry: 1000`. The browser reconnects immediately with **`Last-Event-ID`** and receives exactly the events it missed.
+- Riders who stop reporting for 60 seconds are treated as offline.
+
+**AI support.** `POST /api/support/ask` uses Claude through the Anthropic SDK.
+- The model may only answer from the backend's own tools: order status, rider location, timeline and delay classification, scoped to the caller's order.
+- A grounding validator rejects unsupported statuses, identifiers and coordinates.
+- If the provider is not configured, slow or failing, a deterministic answer is built from the same data.
+
+Deployment, migrations and rollback: [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+
+## Node backend (in this repository, not the live deployment)
+
+The original Node service is kept and fully tested. It runs locally or with Docker Compose.
+
 **Stack:** Node.js 22 · TypeScript · Express · PostgreSQL 16 + Prisma · Redis 7 (GEO, BullMQ, rate limiting) · JWT + bcrypt · Zod · SSE · Pino · Prometheus metrics · OpenAPI/Swagger · Vitest + Supertest · Docker Compose.
 
 ## Contents
 
+- [Live deployment (Cloudflare Workers)](#live-deployment-cloudflare-workers)
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
 - [Local development](#local-development)

@@ -529,7 +529,14 @@ export const openApiSpec = {
           { name: 'radius_km', in: 'query', schema: { type: 'number', default: 5 } },
           { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
         ],
-        responses: { 200: { description: 'Riders' }, 401: E[401], 403: E[403] },
+        responses: {
+          200: {
+            description:
+              'Riders, nearest first. The Cloudflare deployment adds is_eval: true to evaluator test riders.',
+          },
+          401: E[401],
+          403: E[403],
+        },
       },
     },
     '/api/riders/{id}': {
