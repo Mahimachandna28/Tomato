@@ -7,7 +7,7 @@ import { ordersRepository } from '../orders/repository';
 import { canViewOrder } from '../orders/service';
 import { checkoutSessions } from './checkout-session';
 import { priceCart, QuoteSchema, type Quote, type QuoteInput } from './pricing';
-import { catalogService, haversineKm, SERVICE_RADIUS_KM } from './service';
+import { catalogService, deliversTo } from './service';
 
 const phone = z
   .string()
@@ -56,9 +56,11 @@ export const checkoutService = {
       throw AppError.forbidden('Only customers can place orders', 'FORBIDDEN_ROLE');
     }
     const { profile, menu } = await loadForQuote(db, conf, input.restaurant_id);
-    if (!profile.is_open)
+    if (!profile.is_open || !profile.is_active)
       throw AppError.conflict(`${profile.name} is not accepting orders right now`, 'RESTAURANT_CLOSED');
-    if (haversineKm(input.address, profile) > SERVICE_RADIUS_KM) {
+    // Same rule and the same coordinates as the storefront list: the delivery
+    // address's lat/lng against this restaurant's own delivery radius.
+    if (!deliversTo(profile, input.address)) {
       throw AppError.unprocessable(`${profile.name} does not deliver to this address`, 'OUT_OF_DELIVERY_AREA');
     }
     // Evaluator customers never order from real restaurants (same rule as POST /api/orders).

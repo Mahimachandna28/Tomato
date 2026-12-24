@@ -1,27 +1,51 @@
+import { CITIES } from '../../../cloudflare/src/catalog/india/cities';
 import { createStore } from './store';
 import type { LatLng } from './types';
 
-/** Delivery areas served by the demo restaurants (central Delhi). */
+/** A popular delivery area (locality) in one of the demo cities. */
 export interface Locality extends LatLng {
   id: string;
   name: string;
   area: string;
 }
 
-export const LOCALITIES: Locality[] = [
-  { id: 'cp', name: 'Connaught Place', area: 'New Delhi', lat: 28.6315, lng: 77.2167 },
-  { id: 'janpath', name: 'Janpath', area: 'New Delhi', lat: 28.6239, lng: 77.2186 },
-  { id: 'mandi-house', name: 'Mandi House', area: 'New Delhi', lat: 28.6256, lng: 77.2342 },
-  { id: 'karol-bagh', name: 'Karol Bagh', area: 'Central Delhi', lat: 28.6519, lng: 77.1909 },
-  { id: 'paharganj', name: 'Paharganj', area: 'Central Delhi', lat: 28.6448, lng: 77.2135 },
-  { id: 'daryaganj', name: 'Daryaganj', area: 'Central Delhi', lat: 28.6462, lng: 77.2414 },
-  { id: 'khan-market', name: 'Khan Market', area: 'New Delhi', lat: 28.6003, lng: 77.227 },
-  { id: 'lodhi', name: 'Lodhi Colony', area: 'South Delhi', lat: 28.5882, lng: 77.2215 },
-  { id: 'chanakyapuri', name: 'Chanakyapuri', area: 'New Delhi', lat: 28.5961, lng: 77.1885 },
-  { id: 'hauz-khas', name: 'Hauz Khas', area: 'South Delhi', lat: 28.5494, lng: 77.2001 },
-  { id: 'lajpat', name: 'Lajpat Nagar', area: 'South Delhi', lat: 28.5677, lng: 77.2433 },
-  { id: 'rajouri', name: 'Rajouri Garden', area: 'West Delhi', lat: 28.6415, lng: 77.1209 },
-];
+export interface AreaCity {
+  slug: string;
+  name: string;
+  state: string;
+  areas: Locality[];
+}
+
+/** Cities and localities with demo restaurants (same list the server seeds from). */
+export const AREA_CITIES: AreaCity[] = CITIES.map((c) => ({
+  slug: c.slug,
+  name: c.name,
+  state: c.state,
+  areas: c.localities.map((l) => ({ id: `${c.slug}:${l.slug}`, name: l.name, area: c.name, lat: l.lat, lng: l.lng })),
+}));
+
+export const LOCALITIES: Locality[] = AREA_CITIES.flatMap((c) => c.areas);
+
+function km(a: LatLng, b: LatLng): number {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/** The demo city nearest to a point (the picker opens on it). */
+export function nearestAreaCity(p: LatLng): AreaCity {
+  let best = AREA_CITIES[0]!;
+  let bestKm = Infinity;
+  for (const c of AREA_CITIES) {
+    for (const a of c.areas) {
+      const d = km(p, a);
+      if (d < bestKm) [best, bestKm] = [c, d];
+    }
+  }
+  return best;
+}
 
 /** A delivery address typed by the customer (the "Enter address manually" form). */
 export interface ManualAddress {
@@ -65,7 +89,7 @@ const SESSION_KEY = 'tomato.location.session';
 const personal = (p: DeliveryPoint) => p.source === 'manual' || p.source === 'saved';
 const fallback: DeliveryPoint = {
   label: 'Connaught Place',
-  detail: 'New Delhi',
+  detail: 'Delhi NCR',
   lat: 28.6315,
   lng: 77.2167,
   source: 'locality',
@@ -101,6 +125,9 @@ function read(): DeliveryPoint {
 }
 
 export const deliveryPoint = createStore<DeliveryPoint>(read());
+
+/** Opens the delivery-location picker in the header (e.g. from an empty state). */
+export const locationPicker = createStore<boolean>(false);
 deliveryPoint.subscribe((v) => {
   try {
     if (personal(v)) {

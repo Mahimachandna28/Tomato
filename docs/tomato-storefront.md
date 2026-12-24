@@ -10,7 +10,7 @@ TOMATO is the customer-facing food delivery app on top of the Tomato Live backen
 
 | Area | Pages | Backend |
 |---|---|---|
-| Storefront | `/` home (hero, location picker, search, 13 categories, offers, recommended, best-selling dishes, top-rated, popular cuisines, footer) · `/search` (restaurant and dish search, category / price / rating / pure-veg / open-now filters, sort by relevance, popularity, rating, delivery time and price, live suggestions, empty and loading states) | `GET /api/catalog?lat&lng` |
+| Storefront | `/` home (hero, location picker with popular areas in 20 cities, search, categories available nearby, offers, recommended, best-selling dishes, top-rated, popular cuisines, footer) · `/search` (restaurant and dish search, category / price / rating / pure-veg / open-now filters, sort by relevance, popularity, rating, delivery time and price, live suggestions, empty and loading states) | `GET /api/catalog?lat&lng` |
 | Restaurant | `/restaurant/:slug` (cover, logo, rating, delivery time and fee, cost for two, cuisines, offer, open/closed, menu sections, in-menu search, veg-only toggle, veg/non-veg marks, Bestseller tags) · `/restaurant/:slug/item/:item` (dish sheet: large photo, description, rating, ₹ price, customisation groups with required/optional/max rules, quantity) | `GET /api/catalog/restaurants/:slug` |
 | Cart and checkout | `/cart` (quantities, remove, coupons, bill estimate) · `/checkout` (saved or new address with area or GPS, contact and phone validation, notes, **server-verified bill**: item total, delivery fee, coupon, GST 5%, total) | `POST /api/checkout/quote`, `POST /api/checkout/orders` |
 | Payment | order page payment panel: Razorpay Checkout (test mode). The simulated test payment is shown to admins only, and the API accepts it only for evaluator test orders and admins | `/api/payments/razorpay/*`, `/api/eval/payments/:id/succeed` |
@@ -84,7 +84,7 @@ The additions are listed below. Existing endpoints, response formats, the order 
   - `customer_addresses`
   - `order_checkouts` (the bill breakdown per order)
   - `payment_attempts`
-- **Seeding:** `POST /api/admin/catalog/seed` (admin) seeds 12 restaurants and 84 dishes. It is idempotent and never overwrites menu edits.
+- **Seeding:** `POST /api/admin/catalog/seed` (admin) seeds the demo catalogue: 182 restaurants and 2,037 dishes in 20 Indian cities (the 12 original central-Delhi restaurants plus the India set; see [India demo catalogue](#india-demo-catalogue)). It is idempotent and never overwrites menu edits. `?city=<slug>` seeds one city.
 - **Orders:** checkout orders are created by the same `ordersService.create` (same transaction, idempotency and events). `total` is the server-computed amount payable. The delivery fee and GST are also stored as order lines so restaurants and riders see them. The full breakdown (subtotal, fee, GST, coupon discount) is in `order_checkouts` and served by `GET /api/orders/:id/details`.
 - **Rider availability:** `POST /api/riders/:id/availability {online:false}` releases a rider's pending offers and queues those orders for dispatch (the queue consumer offers them to the next rider, never the request itself).
 - **Endpoints:** all of them are in `/docs` (OpenAPI, 49 paths). A test checks that every storefront route is documented.
@@ -112,3 +112,35 @@ Production Worker version `f9760b0a` (staging `6734c40e`), after the queue-only 
   2. Then try `failure@razorpay`.
   3. Then close the modal.
 - **Refunds** for paid orders that are cancelled are not automated. The app says so and admin can see the payment.
+
+
+## India demo catalogue
+
+Customers anywhere in the 20 cities below see restaurants that actually deliver to their address. All brands are fictional and every listing is marked as demo data (`is_demo`, a "Demo listing · not a real business" label on the restaurant page, and the catalogue `note`).
+
+| City | Restaurants | Dishes | Localities |
+| --- | ---: | ---: | --- |
+| Delhi NCR | 26 (12 original + 14) | 253 | Connaught Place, Karol Bagh, Saket, Dwarka, Rohini, Hauz Khas, Lajpat Nagar, Rajouri Garden, Cyber City (Gurugram), Sector 18 (Noida), plus the original central-Delhi addresses |
+| Mumbai | 14 | 175 | Bandra West, Andheri West, Powai, Colaba, Dadar, Lower Parel, Juhu, Malad West |
+| Bengaluru | 13 | 154 | Indiranagar, Koramangala, Whitefield, HSR Layout, Jayanagar, Malleshwaram, Electronic City |
+| Hyderabad | 11 | 131 | Madhapur, Gachibowli, Banjara Hills, Jubilee Hills, Secunderabad, Kukatpally |
+| Chennai | 11 | 120 | T. Nagar, Adyar, Anna Nagar, Velachery, Mylapore, Nungambakkam |
+| Kolkata | 11 | 120 | Park Street, Salt Lake Sector V, Gariahat, New Town, Ballygunge, Behala |
+| Pune | 9 | 87 | Koregaon Park, Baner, Hinjewadi, Kothrud, Viman Nagar, Shivajinagar |
+| Jaipur, Lucknow, Ahmedabad | 8 each | 91 / 92 / 90 | 5 localities each |
+| Chandigarh, Indore, Kochi | 7 each | 78 / 74 / 91 | 4–5 localities each |
+| Bhopal, Patna, Bhubaneswar, Guwahati, Nagpur, Surat, Dehradun | 6 each | 60–76 | 4 localities each |
+
+Locality coordinates were checked against OpenStreetMap (Nominatim). Each restaurant sits 80–600 m from its locality centre.
+
+**How discovery works (server-side).** `GET /api/catalog?lat&lng` returns only restaurants that are active (`is_active`) and whose own `delivery_radius_km` covers the point (6 km in Mumbai and Bengaluru, 7 km in the other metros, 8 km elsewhere, 10 km for the 12 original restaurants). It sorts open restaurants first, then by distance, then by rating, and returns only those restaurants' dishes. When nothing delivers, the list is empty and `location.nearest_city` names the closest demo city; the app shows "No restaurants deliver to … yet" with buttons to change the location or browse that city. Restaurants from another city are never listed because they exist in the database. Popular areas, "Use my current location" and "Enter address manually" all send the point's real coordinates.
+
+**Checkout uses the same rule.** `POST /api/checkout/orders` checks the delivery address's lat/lng against the same restaurant radius (`OUT_OF_DELIVERY_AREA`) and refuses inactive or closed restaurants (`RESTAURANT_CLOSED`). The checkout page warns and disables payment when the chosen address is outside the restaurant's area.
+
+**Each restaurant** has a stable id and slug, name, city, state, locality, postcode, full address, coordinates, cuisines, description, cover photo, rating and review count, preparation time, delivery radius, opening hours and an active flag. **Each dish** (8–15 per restaurant) has a name, description, INR price, photo, category, veg/non-veg mark, availability and preparation time. Prices scale by city tier and vary by restaurant, so menus are not identical. About one dish in thirty is marked sold out, and one restaurant in each of the six largest cities is inactive, so those states appear in the demo. Opening hours are shown but not enforced; `is_open` (set by the partner or admin) controls ordering.
+
+**Seeding is deterministic and idempotent.** The data is generated from `cloudflare/src/catalog/india/` (cities and localities, cuisine concepts with dish libraries, and a seeded generator). Ids are stable UUIDs derived from the slug, and every write is an upsert (users by email, restaurants by partner account, profiles by restaurant, dishes by restaurant + dish slug). Running the seed again creates nothing. It never changes customers, orders, payments, riders or evaluator data. Existing partner passwords and partner-owned fields (dish name, description, price, availability, bestseller; restaurant open/closed and prep time) are kept. New demo partner accounts use `<restaurant-slug>@partners.tomato.local` with the demo password.
+
+**To add a city:** add it with its localities to `india/cities.ts`, give it a concept list in `CITY_PLAN` in `india/plan.ts`, then run `POST /api/admin/catalog/seed?city=<slug>`.
+
+**Known limitation:** demo riders exist only in Delhi, so orders paid in other cities wait for a rider (dispatch finds none nearby).

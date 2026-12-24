@@ -70,6 +70,8 @@ export const storefrontPaths = {
     get: {
       tags: ['Storefront'],
       summary: 'Restaurants, menus, categories and coupons (demo data) for a delivery point',
+      description:
+        'With lat/lng: only active restaurants whose own delivery radius (delivery_radius_km) covers the point, open ones first, then nearest, then best rated, plus their menu items. `location` summarises the point; when nothing delivers there, `location.nearest_city` names the closest city with demo restaurants. Without lat/lng: every active restaurant (no distance filter).',
       parameters: latLng,
       responses: { '200': json('Catalogue with distance, delivery time and serviceability per restaurant') },
     },
@@ -464,8 +466,14 @@ export const storefrontPaths = {
     post: {
       tags: ['Admin'],
       summary: 'Seed the demo catalogue (idempotent; never overwrites menu edits)',
+      description:
+        'Upserts the demo restaurants (12 in central Delhi plus the India-wide set in 20 cities) with stable ids and slugs. Running it again creates nothing new. Partner-owned fields (menu prices, availability, open/closed, prep time) and customer, order, payment and rider data are never changed. `city` limits the run to one city slug.',
       security: bearer,
-      responses: { '200': json('{ restaurants, accounts_created, profiles_created, items_created }'), ...errors },
+      parameters: [{ name: 'city', in: 'query', required: false, schema: { type: 'string', example: 'mumbai' } }],
+      responses: {
+        '200': json('{ restaurants, menu_items, cities, accounts_created, profiles_created, items_created }'),
+        ...errors,
+      },
     },
   },
 } as const;

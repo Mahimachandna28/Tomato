@@ -14,6 +14,20 @@ const ADDRESS = {
   lat: NEAR.lat + 0.004,
   lng: NEAR.lng + 0.004,
 };
+const LEGACY = [
+  'spice-route',
+  'tandoor-nights',
+  'green-bowl',
+  'pasta-piazza',
+  'chai-and-chaat',
+  'dragon-wok',
+  'slice-republic',
+  'burger-barn',
+  'biryani-darbar',
+  'momo-junction',
+  'sugar-and-crumb',
+  'udupi-leaf',
+];
 const CONTACT = { name: 'Asha Verma', phone: '98765 43210' };
 
 interface Item {
@@ -31,6 +45,8 @@ interface Catalog {
     delivery_fee: number;
     distance_km: number | null;
     delivery_minutes: { min: number };
+    serviceable: boolean;
+    city: string | null;
   }[];
   items: Item[];
   categories: unknown[];
@@ -80,7 +96,8 @@ const pizzaLine = (qty = 2) => ({
 
 beforeAll(async () => {
   const seeded = await seedCatalog(env.DB, loadConfig(env));
-  expect(seeded.restaurants).toBe(12);
+  // 12 original central-Delhi restaurants + the India-wide set (see test/india-catalog.test.ts).
+  expect(seeded.restaurants).toBeGreaterThanOrEqual(150);
   // Storefront shoppers are REAL customers (signed up normally), never evaluator actors:
   // evaluator customers cannot order from real restaurants.
   const customers: Actors['customers'] = [];
@@ -107,7 +124,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('catalogue', () => {
   it('is public, complete and idempotently seeded', async () => {
-    expect(cat.restaurants).toHaveLength(12);
+    // All 12 original restaurants still deliver to Connaught Place, alongside the
+    // new Delhi NCR ones nearby; nothing from another city is listed.
+    for (const s of LEGACY) expect(rest(s).serviceable, s).toBe(true);
+    for (const r of cat.restaurants) expect(r.city).toBe('Delhi NCR');
     expect(cat.items.length).toBeGreaterThanOrEqual(80);
     expect(cat.categories.length).toBeGreaterThanOrEqual(12);
     expect(rest('spice-route').distance_km).toBeLessThan(2);
@@ -786,7 +806,11 @@ describe('admin dashboard', () => {
     expect(closed.body).toEqual({ id: rest('dragon-wok').id, is_open: false });
     await call('POST', `/api/admin/restaurants/${rest('dragon-wok').id}`, { token: admin, body: { is_open: true } });
     const seed = await call('POST', '/api/admin/catalog/seed', { token: admin });
-    expect(seed.body).toMatchObject({ restaurants: 12, items_created: 0 });
+    expect(seed.body).toMatchObject({ restaurants: 182, accounts_created: 0, profiles_created: 0, items_created: 0 });
+    const one = await call('POST', '/api/admin/catalog/seed?city=kochi', { token: admin });
+    expect(one.body).toMatchObject({ restaurants: 7, cities: 1, profiles_created: 0, items_created: 0 });
+    const bad = await call('POST', '/api/admin/catalog/seed?city=atlantis', { token: admin });
+    expect(bad.status).toBe(422);
   });
 });
 

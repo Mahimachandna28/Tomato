@@ -5,7 +5,7 @@ import { api, errorText } from '../lib/api';
 import { cart, cartCount, cartSubtotal } from '../lib/cart';
 import { catalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
-import { deliveryPoint } from '../lib/location';
+import { deliveryPoint, locationPicker } from '../lib/location';
 import { useStore } from '../lib/store';
 import type { MenuItem, Restaurant } from '../lib/types';
 
@@ -126,13 +126,41 @@ export function RestaurantPage({ slug, itemSlug }: { slug: string; itemSlug?: st
             <strong class={r.is_open ? 'ok' : 'bad'}>{r.is_open ? 'Open now' : 'Closed'}</strong>
             <span>{r.veg_only ? 'Pure vegetarian' : 'Veg & non-veg'}</span>
           </div>
+          {r.hours && (
+            <div>
+              <strong>
+                {r.hours.opens}–{r.hours.closes}
+              </strong>
+              <span>Opening hours</span>
+            </div>
+          )}
+          {r.delivery_radius_km !== undefined && (
+            <div>
+              <strong>{r.delivery_radius_km} km</strong>
+              <span>Delivery radius</span>
+            </div>
+          )}
         </div>
+        {(r.description || r.is_demo) && (
+          <p class="rabout">
+            {r.description}
+            {r.is_demo && <span class="demo-pill">Demo listing · not a real business</span>}
+          </p>
+        )}
+        {r.is_active === false && (
+          <Notice kind="warn">{r.name} is not listed on TOMATO right now and isn’t taking orders.</Notice>
+        )}
         {!r.is_open && (
           <Notice kind="warn">{r.name} isn’t accepting orders right now. You can still browse the menu.</Notice>
         )}
-        {!r.serviceable && (
+        {!r.serviceable && r.is_active !== false && (
           <Notice kind="warn">
-            {r.name} is too far from {point.label} to deliver. Change your delivery area at the top.
+            {r.name} {r.city ? `(${r.locality ? `${r.locality}, ` : ''}${r.city}) ` : ''}does not deliver to{' '}
+            {point.label}
+            {r.delivery_radius_km !== undefined ? `: it delivers within ${r.delivery_radius_km} km` : ''}.{' '}
+            <button type="button" class="link-btn" onClick={() => locationPicker.set(true)}>
+              Change delivery location
+            </button>
           </Notice>
         )}
         {r.offer && (

@@ -201,8 +201,8 @@ when they are missing.
 
 ### Storefront data (TOMATO)
 
-Migration `0002_storefront.sql` adds the storefront tables. After `wrangler d1 migrations apply DB --remote`, seed the demo catalogue once as admin:
-`POST /api/admin/catalog/seed`. It is idempotent and keeps menu edits. See [tomato-storefront.md](tomato-storefront.md).
+Migration `0002_storefront.sql` adds the storefront tables, and `0007_india_catalog.sql` adds city, locality, delivery radius, opening hours and active/demo flags (additive only). After `wrangler d1 migrations apply DB --remote`, seed the demo catalogue as admin:
+`POST /api/admin/catalog/seed` (182 restaurants in 20 cities). It is idempotent, keeps menu edits and touches no customer, order, payment or rider data; run it again after deploying a catalogue change. See [tomato-storefront.md](tomato-storefront.md#india-demo-catalogue).
 
 ## Google sign-in
 

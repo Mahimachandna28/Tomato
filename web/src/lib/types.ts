@@ -54,6 +54,17 @@ export interface Restaurant {
   distance_km: number | null;
   delivery_minutes: { min: number; max: number };
   serviceable: boolean;
+  /** Fields below come from migration 0007 (India catalogue); older backends omit them. */
+  delivery_radius_km?: number;
+  is_active?: boolean;
+  is_demo?: boolean;
+  city?: string | null;
+  city_slug?: string | null;
+  state?: string | null;
+  locality?: string | null;
+  postcode?: string | null;
+  description?: string | null;
+  hours?: { opens: string; closes: string } | null;
 }
 
 export interface MenuItem {
@@ -97,6 +108,15 @@ export interface Catalog {
   tax_rate_percent: number;
   restaurants: Restaurant[];
   items: MenuItem[];
+  /** The delivery point the list was filtered for (null when no point was sent). */
+  location?: {
+    lat: number;
+    lng: number;
+    serviceable: boolean;
+    restaurant_count: number;
+    city: string | null;
+    nearest_city: { slug: string; name: string; state: string; distance_km: number } | null;
+  } | null;
 }
 
 export interface QuoteLine {

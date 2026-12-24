@@ -11,20 +11,31 @@ export const catalog = createStore<{ data: Catalog | null; error: string | null;
 });
 
 let inflight: Promise<void> | null = null;
+let inflightFor = '';
 let loadedFor = '';
+let seq = 0;
 
+/** Loads the restaurants that deliver to the current delivery point. A newer
+ *  point always wins: a response for a point the customer has moved away from
+ *  is dropped, so another city's restaurants never flash up. */
 export function loadCatalog(force = false): Promise<void> {
   const p = deliveryPoint.get();
   const key = `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
   if (!force && key === loadedFor && catalog.get().data) return Promise.resolve();
-  if (inflight && !force) return inflight;
-  catalog.set((c) => ({ ...c, loading: true, error: null }));
+  if (inflight && !force && key === inflightFor) return inflight;
+  const mine = ++seq;
+  inflightFor = key;
+  // Another point: drop the old list at once (skeletons show) rather than keep
+  // showing restaurants that may not deliver to the new address.
+  catalog.set((c) => ({ data: key === loadedFor ? c.data : null, loading: true, error: null }));
   inflight = api<Catalog>('GET', `/api/catalog?lat=${p.lat}&lng=${p.lng}`, undefined, { auth: false })
     .then((data) => {
+      if (mine !== seq) return;
       loadedFor = key;
       catalog.set({ data, error: null, loading: false });
     })
     .catch((err: unknown) => {
+      if (mine !== seq) return;
       const msg =
         (err as { status?: number }).status === 404
           ? 'This backend does not provide the TOMATO storefront catalogue.'
@@ -32,7 +43,7 @@ export function loadCatalog(force = false): Promise<void> {
       catalog.set((c) => ({ ...c, error: msg, loading: false }));
     })
     .finally(() => {
-      inflight = null;
+      if (mine === seq) inflight = null;
     });
   return inflight;
 }

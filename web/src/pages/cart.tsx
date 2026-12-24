@@ -212,6 +212,7 @@ export function CheckoutPage() {
   const c = useStore(cart);
   const s = useStore(session)!;
   const point = useStore(deliveryPoint);
+  const catalogData = useStore(catalog).data;
   const [addresses, setAddresses] = useState<Address[] | null>(null);
   // 'new' = enter an address; 'active' = the typed address in use (not on the account); 'gps' = device location
   const [addrId, setAddrId] = useState<string>('new');
@@ -300,6 +301,13 @@ export function CheckoutPage() {
         ? { label: 'Current location', address: gpsText.trim(), lat: gpsPoint.lat, lng: gpsPoint.lng }
         : null;
   const addressText = address?.address ?? '';
+  // The storefront list is filtered for the delivery point with the same rule as
+  // checkout; when it was loaded for this very address, it tells us up front
+  // whether the cart's restaurant delivers there (the server checks again).
+  const listed = catalogData?.location;
+  const sameSpot =
+    !!address && !!listed && Math.abs(listed.lat - address.lat) < 1e-4 && Math.abs(listed.lng - address.lng) < 1e-4;
+  const tooFar = sameSpot && !catalogData!.restaurants.some((r) => r.id === c.restaurant_id);
   const phoneOk = PHONE.test(contact.phone.replace(/[\s-]/g, ''));
   const choose = (id: string) => {
     setAddrId(id);
@@ -538,11 +546,16 @@ export function CheckoutPage() {
             !quoteErr && <Spinner label="Calculating your bill" />
           )}
           {err && <Notice kind="error">{err}</Notice>}
+          {tooFar && (
+            <Notice kind="warn">
+              {c.restaurant_name} doesn’t deliver to this address. Choose another address, or pick a restaurant near it.
+            </Notice>
+          )}
           <button
             type="button"
             class="btn btn-primary btn-block btn-lg"
             onClick={place}
-            disabled={placing || !quote || !!quoteErr}
+            disabled={placing || !quote || !!quoteErr || tooFar}
           >
             {placing ? 'Placing order…' : quote ? `Place order & pay ${rupees(quote.total)}` : 'Place order'}
           </button>

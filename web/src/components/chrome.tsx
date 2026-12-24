@@ -3,7 +3,7 @@ import { pointFromSaved } from '../lib/address';
 import { api, session } from '../lib/api';
 import { cart, cartCount } from '../lib/cart';
 import { catalog, searchCatalog } from '../lib/catalog';
-import { currentPosition, deliveryPoint, LOCALITIES } from '../lib/location';
+import { AREA_CITIES, currentPosition, deliveryPoint, locationPicker, nearestAreaCity } from '../lib/location';
 import { navigate, useRoute } from '../lib/router';
 import { useStore } from '../lib/store';
 import { toast } from '../lib/toast';
@@ -30,6 +30,19 @@ function LocationPicker() {
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState(false);
   const [saved, setSaved] = useState<Address[] | null>(null);
+  const [citySlug, setCitySlug] = useState(() => nearestAreaCity(point).slug);
+  const askedOpen = useStore(locationPicker);
+  useEffect(() => {
+    if (!askedOpen) return;
+    locationPicker.set(false);
+    setOpen(true);
+    btn.current?.scrollIntoView({ block: 'nearest' });
+  }, [askedOpen]);
+  // Each time the picker opens it starts on the city of the current delivery point.
+  useEffect(() => {
+    if (open) setCitySlug(nearestAreaCity(point).slug);
+  }, [open]);
+  const city = AREA_CITIES.find((c) => c.slug === citySlug) ?? AREA_CITIES[0]!;
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const popId = useId();
@@ -163,12 +176,26 @@ function LocationPicker() {
           )}
           {!manual && (
             <>
-              <div class="loc-head" id={`${popId}-areas`}>
-                Popular areas
+              <div class="loc-head loc-head-row">
+                <span id={`${popId}-areas`}>Popular areas</span>
+                <label class="loc-city">
+                  <span class="sr-only">City</span>
+                  <select
+                    value={city.slug}
+                    aria-label="City for popular areas"
+                    onChange={(e) => setCitySlug((e.target as HTMLSelectElement).value)}
+                  >
+                    {AREA_CITIES.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-              <div role="group" aria-labelledby={`${popId}-areas`}>
-                {LOCALITIES.map((l) => {
-                  const on = point.source === 'locality' && point.label === l.name;
+              <div role="group" aria-labelledby={`${popId}-areas`} class="loc-areas">
+                {city.areas.map((l) => {
+                  const on = point.source === 'locality' && point.label === l.name && point.detail === l.area;
                   return (
                     <button
                       type="button"

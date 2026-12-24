@@ -1,8 +1,9 @@
 import { useMemo } from 'preact/hooks';
-import { DishCard, RestaurantCard } from '../components/shop';
+import { DishCard, NoDelivery, RestaurantCard } from '../components/shop';
 import { CardSkeleton, Empty, Link, Notice, useTitle } from '../components/ui';
 import { catalog, searchCatalog } from '../lib/catalog';
 import { navigate, useRoute } from '../lib/router';
+import { deliveryPoint } from '../lib/location';
 import { useStore } from '../lib/store';
 
 const SORTS = [
@@ -24,6 +25,7 @@ const PRICES = [
 export function SearchPage() {
   const r = useRoute();
   const { data, error, loading } = useStore(catalog);
+  const point = useStore(deliveryPoint);
   const q = r.query.get('q') ?? '';
   const cat = r.query.get('cat') ?? '';
   const veg = r.query.get('veg') === '1';
@@ -214,7 +216,8 @@ export function SearchPage() {
           ))}
         </div>
       )}
-      {data && count === 0 && (
+      {data && data.restaurants.length === 0 && <NoDelivery data={data} label={point.label} />}
+      {data && data.restaurants.length > 0 && count === 0 && (
         <Empty
           title="No matches found"
           text={q ? `We couldn’t find anything for “${q}” with these filters.` : 'Try removing a filter.'}

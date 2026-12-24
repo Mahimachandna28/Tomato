@@ -16,6 +16,7 @@ import {
   RestaurantSettingsSchema,
 } from '../catalog/partner';
 import { QuoteSchema } from '../catalog/pricing';
+import { cityBySlug } from '../catalog/india/cities';
 import { seedCatalog } from '../catalog/seed';
 import { catalogService } from '../catalog/service';
 import { checkoutSessions } from '../catalog/checkout-session';
@@ -218,7 +219,11 @@ export function registerStorefront(app: Hono<AppEnv>) {
   app.get('/api/admin/payments', authenticate, authorize('admin'), async (c) =>
     c.json({ payments: await adminService.payments(c.env.DB, parse(limitQuery, c.req.query()).limit) }),
   );
-  app.post('/api/admin/catalog/seed', authenticate, authorize('admin'), async (c) =>
-    c.json(await seedCatalog(c.env.DB, cfg(c))),
-  );
+  app.post('/api/admin/catalog/seed', authenticate, authorize('admin'), async (c) => {
+    const city = c.req.query('city');
+    if (city !== undefined && !cityBySlug.has(city)) {
+      throw AppError.unprocessable(`Unknown city "${city}"`, 'UNKNOWN_CITY', { cities: [...cityBySlug.keys()] });
+    }
+    return c.json(await seedCatalog(c.env.DB, cfg(c), { city }));
+  });
 }

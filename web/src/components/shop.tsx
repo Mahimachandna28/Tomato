@@ -5,8 +5,9 @@ import { rupees } from '../lib/format';
 import { navigate } from '../lib/router';
 import { createStore, useStore } from '../lib/store';
 import { toast } from '../lib/toast';
-import type { MenuItem, OptionGroup, Restaurant } from '../lib/types';
-import { Link, Modal, Photo, Rating, Stepper, VegMark } from './ui';
+import type { Catalog, MenuItem, OptionGroup, Restaurant } from '../lib/types';
+import { AREA_CITIES, deliveryPoint, locationPicker } from '../lib/location';
+import { Empty, Link, Modal, Photo, Rating, Stepper, VegMark } from './ui';
 
 // ------------------------------------------------------------- add-to-cart flow
 
@@ -206,6 +207,49 @@ export function CartConflict() {
   );
 }
 
+// ------------------------------------------------------------- empty area
+
+/** Shown when no restaurant delivers to the chosen point: never fall back to another city's list. */
+export function NoDelivery({ data, label }: { data: Catalog; label: string }) {
+  const nearest = data.location?.nearest_city ?? null;
+  const city = nearest ? AREA_CITIES.find((c) => c.slug === nearest.slug) : undefined;
+  const first = city?.areas[0];
+  return (
+    <Empty
+      title={`No restaurants deliver to ${label} yet`}
+      text={
+        nearest
+          ? `TOMATO’s demo kitchens deliver in 20 cities across India. The closest to this address is ${nearest.name}, about ${nearest.distance_km} km away.`
+          : 'None of our demo kitchens deliver to this address. Try another address or area.'
+      }
+      action={
+        <div class="empty-actions">
+          <button type="button" class="btn btn-primary" onClick={() => locationPicker.set(true)}>
+            Change delivery location
+          </button>
+          {first && (
+            <button
+              type="button"
+              class="btn btn-light"
+              onClick={() =>
+                deliveryPoint.set({
+                  lat: first.lat,
+                  lng: first.lng,
+                  label: first.name,
+                  detail: first.area,
+                  source: 'locality',
+                })
+              }
+            >
+              Browse {city!.name} instead
+            </button>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 // ------------------------------------------------------------------- cards
 
 export function RestaurantCard({ r }: { r: Restaurant }) {
@@ -227,6 +271,7 @@ export function RestaurantCard({ r }: { r: Restaurant }) {
           <span class="truncate">{r.cuisines.join(', ')}</span>
           <span>{rupees(r.cost_for_two)} for two</span>
         </div>
+        {r.locality && <div class="rcard-where truncate">{r.locality}</div>}
         <div class="rcard-meta">
           <span>
             ⏱ {r.delivery_minutes.min}–{r.delivery_minutes.max} min

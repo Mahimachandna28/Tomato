@@ -1,6 +1,6 @@
 import { useMemo } from 'preact/hooks';
 import { SearchBox } from '../components/chrome';
-import { DishCard, RestaurantCard } from '../components/shop';
+import { DishCard, NoDelivery, RestaurantCard } from '../components/shop';
 import { CardSkeleton, Link, Mascot, Notice, Photo, useTitle } from '../components/ui';
 import { catalog, loadCatalog } from '../lib/catalog';
 import { rupees } from '../lib/format';
@@ -64,6 +64,15 @@ export function HomePage() {
       .sort((a, b) => b.rating_count * b.rating - a.rating_count * a.rating)
       .slice(0, 10);
   }, [data, open]);
+  // Only cravings that something nearby can satisfy.
+  const categories = useMemo(() => {
+    if (!data) return null;
+    const here = new Set<string>();
+    for (const r of data.restaurants) for (const c of r.categories) here.add(c);
+    for (const i of data.items) here.add(i.category);
+    return data.categories.filter((c) => here.has(c.slug));
+  }, [data]);
+  const nothingHere = !!data && data.restaurants.length === 0;
   const cuisines = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of data?.restaurants ?? []) for (const c of r.cuisines) counts.set(c, (counts.get(c) ?? 0) + 1);
@@ -90,10 +99,10 @@ export function HomePage() {
             <SearchBox big />
             <div class="hero-stats">
               <span>
-                <strong>{data?.restaurants.length ?? '12'}</strong> restaurants
+                <strong>{data ? data.restaurants.length : '…'}</strong> restaurants nearby
               </span>
               <span>
-                <strong>{data?.items.length ?? '80'}+</strong> dishes
+                <strong>{data ? data.items.length : '…'}</strong> dishes
               </span>
               <span>
                 <strong>Live</strong> rider tracking
@@ -133,84 +142,94 @@ export function HomePage() {
         </div>
       )}
 
-      <Section title="What’s on your mind?" sub="Pick a craving">
-        <div class="cats" role="list">
-          {(data?.categories ?? Array.from({ length: 8 }, () => null)).map((c, i) =>
-            c ? (
-              <Link key={c.slug} href={`/search?cat=${c.slug}`} class="cat" role="listitem">
-                <Photo photo={c.photo} w={120} h={120} alt="" class="cat-img" />
-                <span>{c.name}</span>
-              </Link>
-            ) : (
-              <div key={i} class="cat">
-                <span class="cat-img skeleton" />
-              </div>
-            ),
-          )}
-        </div>
-      </Section>
+      {nothingHere && (
+        <section class="section container">
+          <NoDelivery data={data} label={point.label} />
+        </section>
+      )}
 
-      <Section title="Offers for you" sub="Apply at checkout. Amounts are verified by our servers.">
-        <div class="offers">
-          {(data?.coupons ?? []).map((c, i) => (
-            <div key={c.code} class={`offer offer-${i % 3}`}>
-              <div>
-                <span class="offer-kicker">{c.type === 'delivery' ? 'Free delivery' : 'Save more'}</span>
-                <h3>{c.title}</h3>
-                <p>
-                  {c.description}
-                  {c.max_discount ? ` · up to ${rupees(c.max_discount)}` : ''}
-                </p>
-              </div>
-              <span class="offer-code">
-                Use <strong>{c.code}</strong>
-              </span>
+      {!nothingHere && (
+        <>
+          <Section title="What’s on your mind?" sub="Pick a craving">
+            <div class="cats" role="list">
+              {(categories ?? Array.from({ length: 8 }, () => null)).map((c, i) =>
+                c ? (
+                  <Link key={c.slug} href={`/search?cat=${c.slug}`} class="cat" role="listitem">
+                    <Photo photo={c.photo} w={120} h={120} alt="" class="cat-img" />
+                    <span>{c.name}</span>
+                  </Link>
+                ) : (
+                  <div key={i} class="cat">
+                    <span class="cat-img skeleton" />
+                  </div>
+                ),
+              )}
             </div>
-          ))}
-        </div>
-      </Section>
+          </Section>
 
-      <Section title="Recommended for you" sub={`Quick to reach ${point.label}`} href="/search?sort=time">
-        <div class="grid-cards">
-          {loading && !data
-            ? Array.from({ length: 4 }, (_, i) => <CardSkeleton key={i} />)
-            : recommended.map((r) => <RestaurantCard key={r.id} r={r} />)}
-        </div>
-      </Section>
-
-      <Section
-        title="Best-selling dishes"
-        sub="What everyone’s ordering right now"
-        href="/search?tab=dishes&sort=popular"
-      >
-        <div class="scroller" role="list">
-          {loading && !data
-            ? Array.from({ length: 5 }, (_, i) => <CardSkeleton key={i} />)
-            : bestsellers.map((i) => (
-                <div role="listitem" key={i.id}>
-                  <DishCard item={i} />
+          <Section title="Offers for you" sub="Apply at checkout. Amounts are verified by our servers.">
+            <div class="offers">
+              {(data?.coupons ?? []).map((c, i) => (
+                <div key={c.code} class={`offer offer-${i % 3}`}>
+                  <div>
+                    <span class="offer-kicker">{c.type === 'delivery' ? 'Free delivery' : 'Save more'}</span>
+                    <h3>{c.title}</h3>
+                    <p>
+                      {c.description}
+                      {c.max_discount ? ` · up to ${rupees(c.max_discount)}` : ''}
+                    </p>
+                  </div>
+                  <span class="offer-code">
+                    Use <strong>{c.code}</strong>
+                  </span>
                 </div>
               ))}
-        </div>
-      </Section>
+            </div>
+          </Section>
 
-      <Section title="Top-rated restaurants" sub="Rated 4.5★ and above by diners" href="/search?rating=4.5">
-        <div class="grid-cards">
-          {loading && !data
-            ? Array.from({ length: 4 }, (_, i) => <CardSkeleton key={i} />)
-            : topRated.map((r) => <RestaurantCard key={r.id} r={r} />)}
-        </div>
-      </Section>
+          <Section title="Recommended for you" sub={`Quick to reach ${point.label}`} href="/search?sort=time">
+            <div class="grid-cards">
+              {loading && !data
+                ? Array.from({ length: 4 }, (_, i) => <CardSkeleton key={i} />)
+                : recommended.map((r) => <RestaurantCard key={r.id} r={r} />)}
+            </div>
+          </Section>
 
-      <Section title="Popular cuisines">
-        <div class="chips">
-          {cuisines.map(([c, n]) => (
-            <Link key={c} href={`/search?q=${encodeURIComponent(c)}`} class="chip">
-              {c} <span class="muted">{n}</span>
-            </Link>
-          ))}
-        </div>
-      </Section>
+          <Section
+            title="Best-selling dishes"
+            sub="What everyone’s ordering right now"
+            href="/search?tab=dishes&sort=popular"
+          >
+            <div class="scroller" role="list">
+              {loading && !data
+                ? Array.from({ length: 5 }, (_, i) => <CardSkeleton key={i} />)
+                : bestsellers.map((i) => (
+                    <div role="listitem" key={i.id}>
+                      <DishCard item={i} />
+                    </div>
+                  ))}
+            </div>
+          </Section>
+
+          <Section title="Top-rated restaurants" sub="Rated 4.5★ and above by diners" href="/search?rating=4.5">
+            <div class="grid-cards">
+              {loading && !data
+                ? Array.from({ length: 4 }, (_, i) => <CardSkeleton key={i} />)
+                : topRated.map((r) => <RestaurantCard key={r.id} r={r} />)}
+            </div>
+          </Section>
+
+          <Section title="Popular cuisines">
+            <div class="chips">
+              {cuisines.map(([c, n]) => (
+                <Link key={c} href={`/search?q=${encodeURIComponent(c)}`} class="chip">
+                  {c} <span class="muted">{n}</span>
+                </Link>
+              ))}
+            </div>
+          </Section>
+        </>
+      )}
 
       <section class="section container">
         <div class="promo">
