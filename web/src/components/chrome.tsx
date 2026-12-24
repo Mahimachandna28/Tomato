@@ -31,17 +31,19 @@ function LocationPicker() {
   const [manual, setManual] = useState(false);
   const [saved, setSaved] = useState<Address[] | null>(null);
   const [citySlug, setCitySlug] = useState(() => nearestAreaCity(point).slug);
+  // Each time the picker opens it starts on the city of the current delivery point
+  // (set together with `open`, so a city the customer picks right away is never reset).
+  const openPicker = () => {
+    setCitySlug(nearestAreaCity(deliveryPoint.get()).slug);
+    setOpen(true);
+  };
   const askedOpen = useStore(locationPicker);
   useEffect(() => {
     if (!askedOpen) return;
     locationPicker.set(false);
-    setOpen(true);
+    openPicker();
     btn.current?.scrollIntoView({ block: 'nearest' });
   }, [askedOpen]);
-  // Each time the picker opens it starts on the city of the current delivery point.
-  useEffect(() => {
-    if (open) setCitySlug(nearestAreaCity(point).slug);
-  }, [open]);
   const city = AREA_CITIES.find((c) => c.slug === citySlug) ?? AREA_CITIES[0]!;
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -95,7 +97,7 @@ function LocationPicker() {
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
         aria-label={`Delivering to ${point.label}, ${point.detail}. Change delivery location`}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => (open ? close() : openPicker())}
       >
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path
