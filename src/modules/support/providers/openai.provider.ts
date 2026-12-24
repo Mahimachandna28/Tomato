@@ -12,6 +12,7 @@ import type { AiProvider, AssistantTurn, Conversation, ToolResultMessage } from 
  *   which newer Gemini models require on follow-up turns).
  * - A tool call without an id gets a local one, used for both the assistant
  *   message and the matching `tool` message.
+ * - An HTTP 503 (model overloaded) is retried once after a short pause.
  * - Errors carry the HTTP status and the provider's error type/message (never
  *   the request or the key), whether the body is an object or Gemini's array.
  */
@@ -37,6 +38,8 @@ export interface OpenAiProviderOptions {
   timeoutMs: number;
   /** Reported as `provider` in support responses (default "openai"). */
   name?: string;
+  /** Wait before the single retry of an HTTP 503 (default 1000 ms). */
+  retryDelayMs?: number;
 }
 
 /** HTTP failure from the provider; `error` mirrors the Anthropic SDK's shape for logging. */
@@ -86,12 +89,20 @@ export class OpenAiProvider implements AiProvider {
     let localIds = 0;
 
     const send = async (): Promise<AssistantTurn> => {
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.opts.apiKey}` },
-        body: JSON.stringify({ model: this.model, messages, tools: fnTools, tool_choice: 'auto' }),
-        signal: AbortSignal.timeout(this.opts.timeoutMs),
-      });
+      const request = () =>
+        fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${this.opts.apiKey}` },
+          body: JSON.stringify({ model: this.model, messages, tools: fnTools, tool_choice: 'auto' }),
+          signal: AbortSignal.timeout(this.opts.timeoutMs),
+        });
+      let res = await request();
+      if (res.status === 503) {
+        // One retry for a temporarily overloaded model; the caller's deadline still bounds the total.
+        await res.body?.cancel();
+        await new Promise((r) => setTimeout(r, this.opts.retryDelayMs ?? 1_000));
+        res = await request();
+      }
       if (!res.ok) throw await httpError(res);
       const body = (await res.json()) as {
         choices?: { finish_reason?: string; message?: ChatMessage }[];

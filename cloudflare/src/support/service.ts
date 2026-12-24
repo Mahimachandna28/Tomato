@@ -78,7 +78,8 @@ class AiDeadlineError extends Error {
  */
 function requestProblem(err: unknown): Record<string, string> {
   const e = err as { status?: unknown; error?: { error?: { type?: unknown; message?: unknown } } };
-  if (typeof e?.status !== 'number' || ![400, 404, 413, 422].includes(e.status)) return {};
+  // Never 401/403: authentication errors stay undetailed.
+  if (typeof e?.status !== 'number' || !([400, 404, 413, 422, 429].includes(e.status) || e.status >= 500)) return {};
   const body = e.error?.error;
   return {
     provider_error_type: String(body?.type ?? ''),

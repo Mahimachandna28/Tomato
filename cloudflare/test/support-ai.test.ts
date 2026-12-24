@@ -445,6 +445,7 @@ const gemini = (timeoutMs = 2_000) =>
     baseURL: GEMINI,
     model: 'gemini-3.5-flash-lite',
     timeoutMs,
+    retryDelayMs: 50,
   });
 const completion = (message: Record<string, unknown>, finish_reason = 'stop') =>
   json({ object: 'chat.completion', model: 'gemini-3.5-flash-lite', choices: [{ index: 0, message, finish_reason }] });
@@ -527,9 +528,57 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     expect(everything).not.toContain(rider.id);
   });
 
-  it('free-tier rate limit (429, array error body) -> provider_unavailable fallback', async () => {
+  it('retries one 503 (model overloaded) and then answers in AI mode', async () => {
     const { a, o } = await assignedOrder();
-    mockGemini(() =>
+    const overloaded = () =>
+      json(
+        [{ error: { code: 503, message: 'The model is overloaded. Please try again later.', status: 'UNAVAILABLE' } }],
+        503,
+      );
+    const requests = mockGemini((_, n) =>
+      n === 0
+        ? overloaded()
+        : n === 1
+          ? completion(
+              {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'c1',
+                    type: 'function',
+                    function: {
+                      name: 'getCustomerOrder',
+                      arguments: JSON.stringify({ orderId: o.id, customerId: a.customers[0]!.id }),
+                    },
+                  },
+                ],
+              },
+              'tool_calls',
+            )
+          : completion({ role: 'assistant', content: 'Your order is ready at the restaurant.' }),
+    );
+    setAiProviderOverride(gemini());
+    const r = await ask(a.customers[0]!.token, 'Where is my order?', o.id);
+    expect(r.body).toMatchObject({ mode: 'ai', provider: 'gemini', grounded: true });
+    expect(requests).toHaveLength(3);
+    expect(requests[1]!.body).toEqual(requests[0]!.body);
+  });
+
+  it('two 503s in a row -> provider_unavailable fallback after exactly one retry', async () => {
+    const { a, o } = await assignedOrder();
+    const requests = mockGemini(() =>
+      json([{ error: { code: 503, message: 'The model is overloaded.', status: 'UNAVAILABLE' } }], 503),
+    );
+    setAiProviderOverride(gemini());
+    const r = await ask(a.customers[0]!.token, 'Where is my order?', o.id);
+    expect(r.body).toMatchObject({ mode: 'fallback', fallback_reason: 'provider_unavailable' });
+    expect(requests).toHaveLength(2);
+  });
+
+  it('free-tier rate limit (429, array error body) -> provider_unavailable fallback, not retried', async () => {
+    const { a, o } = await assignedOrder();
+    const rl = mockGemini(() =>
       json(
         [
           {
@@ -547,6 +596,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     const r = await ask(a.customers[0]!.token, 'Where is my order?', o.id);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ mode: 'fallback', fallback_reason: 'provider_unavailable', provider: 'gemini' });
+    expect(rl).toHaveLength(1);
     expect(r.body.answer).toContain('is ready at the restaurant');
   });
 
