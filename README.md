@@ -28,9 +28,10 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 - Each response is bounded to **25 seconds** and ends with `retry: 1000`. The browser reconnects immediately with **`Last-Event-ID`** and receives exactly the events it missed.
 - Riders who stop reporting for 60 seconds are treated as offline.
 
-**AI support.** `POST /api/support/ask` uses Claude through the Anthropic SDK.
+**AI support.** `POST /api/support/ask` uses an LLM selected by `AI_PROVIDER`: Google Gemini (Flash, free API tier) on staging, with Anthropic and OpenAI-compatible providers also supported.
 - The model may only answer from the backend's own tools: order status, rider location, timeline and delay classification, scoped to the caller's order.
-- A grounding validator rejects unsupported statuses, identifiers and coordinates.
+- A grounding validator rejects unsupported statuses, identifiers, coordinates and money amounts.
+- The model gets trimmed tool results: no raw rider coordinates, no internal IDs, the rider's first name only, and the question with contact details masked.
 - If the provider is not configured, slow or failing, a deterministic answer is built from the same data.
 
 Deployment, migrations and rollback: [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).

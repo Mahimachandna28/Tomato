@@ -103,6 +103,11 @@ describe('support helpers', () => {
 
   it('accepts answers that only use tool facts', () => {
     expect(groundingViolation(`Order ${scope.orderId} is READY.`, log, scope)).toBeNull();
+    const paid = [
+      { name: 'getCustomerOrder', ok: true, output: { ok: true as const, data: { status: 'READY', total: 1420 } } },
+    ];
+    expect(groundingViolation('Your order total was ₹1,420 (Rs 1420.00).', paid, scope)).toBeNull();
+    expect(groundingViolation('Your order total was ₹142.', paid, scope)).toBe('unsupported_amount');
   });
 
   it('rejects statuses, ids and coordinates no tool returned', () => {
@@ -112,6 +117,8 @@ describe('support helpers', () => {
     );
     expect(groundingViolation('Rider is at 28.7001, 77.1234.', log, scope)).toBe('unsupported_coordinate');
     expect(groundingViolation('Fine.', [], scope)).toBe('no_successful_tool_call');
+    expect(groundingViolation('You will get a refund of ₹500.', log, scope)).toBe('unsupported_amount');
+    expect(groundingViolation('We will credit 150 rupees to your wallet.', log, scope)).toBe('unsupported_amount');
     expect(groundingViolation('  ', log, scope)).toBe('empty_answer');
   });
 });

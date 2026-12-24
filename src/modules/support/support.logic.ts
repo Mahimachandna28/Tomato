@@ -27,10 +27,13 @@ export function detectIntent(question: string): Intent {
 const STATUS_RE = /\b(PLACED|ACCEPTED|READY|PICKED_UP|DELIVERED|CANCELLED)\b/g;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const PRECISE_NUMBER_RE = /-?\d{1,3}\.\d{4,}/g;
+// Money amounts: "₹500", "Rs. 1,200", "INR 99", "500 rupees".
+const AMOUNT_RE = /(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:rupees?\b|rs\b|inr\b)/gi;
 
 /**
  * Rejects a model answer that states facts no tool returned: unknown ids,
- * statuses absent from tool data, or coordinates that were never provided.
+ * statuses absent from tool data, coordinates that were never provided, or
+ * money amounts that are not in the order.
  * Returns the failure reason, or null when the answer passes.
  */
 export function groundingViolation(answer: string, log: ToolLogEntry[], scope: ToolScope): string | null {
@@ -47,6 +50,12 @@ export function groundingViolation(answer: string, log: ToolLogEntry[], scope: T
   }
   for (const n of answer.match(PRECISE_NUMBER_RE) ?? []) {
     if (!evidence.includes(n.replace(/0+$/, ''))) return 'unsupported_coordinate';
+  }
+  // A money amount must be one the tools returned (order total or item prices), so the
+  // model cannot promise refunds, credits or discounts that do not exist.
+  for (const m of answer.matchAll(AMOUNT_RE)) {
+    const n = (m[1] ?? m[2] ?? '').replace(/,/g, '').replace(/\.0+$/, '');
+    if (!new RegExp(`[:\\[,]${n.replace('.', '\\.')}(?![\\d.])`).test(evidence)) return 'unsupported_amount';
   }
   return null;
 }

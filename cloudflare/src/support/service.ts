@@ -1,6 +1,6 @@
 import type { AuthContext } from '../../../src/common/types/auth';
 import { AnthropicProvider } from '../../../src/modules/support/providers/anthropic.provider';
-import { OpenAiProvider } from '../../../src/modules/support/providers/openai.provider';
+import { GEMINI_OPENAI_BASE_URL, OpenAiProvider } from '../../../src/modules/support/providers/openai.provider';
 import type { AiProvider, AssistantTurn, ToolResultMessage } from '../../../src/modules/support/providers/types';
 import type { DelayResult } from '../../../src/modules/support/delay-classifier';
 import { SUPPORT_SYSTEM_PROMPT, userPrompt } from '../../../src/modules/support/support.prompt';
@@ -16,6 +16,43 @@ import type { Config } from '../env';
 import { AppError } from '../http/errors';
 import { log } from '../lib/log';
 import { SupportTools } from './tools';
+
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+
+/**
+ * What a tool result looks like to the external model: only what an answer needs.
+ * The full output stays server-side for the grounding check and the fallback.
+ * Dropped: raw rider coordinates, internal rider/restaurant ids, the rider's
+ * surname. Distance, age and direction are enough to say where the rider is.
+ */
+export function providerView(name: string, output: Record<string, unknown>): Record<string, unknown> {
+  const out = structuredClone(output);
+  const data = out.data as Record<string, unknown> | undefined;
+  if (!out.ok || !data) return out;
+  if (name === 'getLatestRiderLocation') {
+    delete data.lat;
+    delete data.lng;
+    delete data.rider_id;
+  }
+  if (name === 'getCustomerOrder') {
+    const rider = data.rider as { id?: string; name?: string | null } | null;
+    if (rider)
+      data.rider = {
+        first_name:
+          String(rider.name ?? '')
+            .trim()
+            .split(/\s+/)[0] || 'your rider',
+      };
+    const restaurant = data.restaurant as { id?: string; name?: string } | undefined;
+    if (restaurant) data.restaurant = { name: restaurant.name };
+  }
+  return out;
+}
+
+/** Masks contact details a customer might type into the question before it leaves the server. */
+export function redactQuestion(q: string): string {
+  return q.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]').replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]');
+}
 
 const MAX_MODEL_TURNS = 6;
 const MAX_TOOL_CALLS = 12;
@@ -88,6 +125,16 @@ export function getAiProvider(conf: Config): AiProvider | null {
       apiKey: conf.aiApiKey,
       baseURL: conf.aiBaseUrl,
       model: conf.aiModel,
+      timeoutMs: conf.aiTimeoutMs,
+    });
+  }
+  if (conf.aiProvider === 'gemini' && conf.aiApiKey) {
+    // Google Gemini through its OpenAI-compatible endpoint.
+    return new OpenAiProvider({
+      name: 'gemini',
+      apiKey: conf.aiApiKey,
+      baseURL: conf.aiBaseUrl ?? GEMINI_OPENAI_BASE_URL,
+      model: conf.aiModel ?? DEFAULT_GEMINI_MODEL,
       timeoutMs: conf.aiTimeoutMs,
     });
   }
@@ -221,7 +268,7 @@ async function aiAnswer(
   const convo = provider.open(SUPPORT_SYSTEM_PROMPT, TOOL_SPECS);
   let classification: Classification = null;
   let toolCalls = 0;
-  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, scope.customerId, question));
+  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, scope.customerId, redactQuestion(question)));
   for (let i = 0; i < MAX_MODEL_TURNS; i++) {
     if (turn.stop === 'refusal') return { answer: '', classification, failure: 'provider_refusal' };
     if (turn.stop === 'max_tokens') return { answer: '', classification, failure: 'provider_truncated' };
@@ -236,7 +283,7 @@ async function aiAnswer(
       const output = await tools.run(req.name, req.input);
       logEntries.push({ name: req.name, ok: output.ok, output });
       if (output.ok && 'classification' in output && output.classification) classification = output.classification;
-      const wire: Record<string, unknown> = { ...output };
+      const wire = providerView(req.name, output as unknown as Record<string, unknown>);
       delete wire.classification;
       results.push({ id: req.id, content: JSON.stringify(wire), isError: !output.ok });
     }

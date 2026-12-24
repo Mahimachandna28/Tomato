@@ -183,10 +183,21 @@ Reconnect with `Last-Event-ID: <id>`: events after that id are replayed from `or
     * `provider_invalid_response`: the response could not be used.
     * `provider_refusal` and `provider_truncated`: the model refused, or its answer was cut off.
     * `tool_call_limit` and `turn_limit`: the model made too many tool calls or conversation turns.
-  * Grounding failures, `grounding_<rule>`: `no_successful_tool_call`, `empty_answer`, `answer_too_long`, `unknown_identifier`, `unsupported_status` or `unsupported_coordinate`. The Node service reports `provider_error` for all provider failures.
+  * Grounding failures, `grounding_<rule>`: `no_successful_tool_call`, `empty_answer`, `answer_too_long`, `unknown_identifier`, `unsupported_status`, `unsupported_coordinate` or `unsupported_amount`. The Node service reports `provider_error` for all provider failures.
 * `classifyDelay` results are stored in `delay_classifications`; admins can list them at `GET /api/support/delays`.
 
-Configure with `AI_PROVIDER=anthropic` (official SDK; `AI_MODEL` defaults to `claude-opus-5-5`; key from `AI_API_KEY` or `ANTHROPIC_API_KEY`) or `AI_PROVIDER=openai` (+ `AI_API_KEY`, `AI_MODEL`, optional `AI_BASE_URL` for compatible endpoints).
+Configuration:
+- `AI_PROVIDER=gemini` (Cloudflare Worker only): Google Gemini through its OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai`. Set `AI_MODEL` (default `gemini-2.5-flash`), with the key in the Worker secret `AI_API_KEY`.
+- `AI_PROVIDER=anthropic`: the official SDK. `AI_MODEL` defaults to `claude-opus-5-5`. The key comes from `AI_API_KEY` or `ANTHROPIC_API_KEY`.
+- `AI_PROVIDER=openai`: set `AI_API_KEY` and `AI_MODEL`. `AI_BASE_URL` is optional, for compatible endpoints.
+
+What the model receives (Cloudflare Worker):
+- the system rules;
+- the order and customer UUIDs;
+- the question, with emails and phone numbers masked;
+- trimmed tool results: status, payment status, items, totals, timestamps and ETA, the restaurant name and the rider's **first name only**.
+
+It never receives raw rider coordinates, internal rider or restaurant IDs, the customer's name, contact details or delivery address. The grounding check also rejects money amounts that are not in the order (`grounding_unsupported_amount`).
 
 ## Evaluation hook — `POST /api/eval/actors`
 

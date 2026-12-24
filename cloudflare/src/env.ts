@@ -86,7 +86,7 @@ export function loadConfig(env: Env) {
     defaultItemPrice: num(env.DEFAULT_ITEM_PRICE, 250),
     deliverySlaMinutes: num(env.DELIVERY_SLA_MINUTES, 45),
 
-    aiProvider: (str(env.AI_PROVIDER) ?? 'none') as 'none' | 'anthropic' | 'openai',
+    aiProvider: (str(env.AI_PROVIDER) ?? 'none') as 'none' | 'anthropic' | 'openai' | 'gemini',
     aiApiKey: str(env.AI_API_KEY),
     aiModel: str(env.AI_MODEL),
     aiBaseUrl: str(env.AI_BASE_URL),
