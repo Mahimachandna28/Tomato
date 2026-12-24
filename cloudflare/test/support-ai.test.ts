@@ -443,11 +443,11 @@ const gemini = (timeoutMs = 2_000) =>
     name: 'gemini',
     apiKey: 'test-gemini-key-not-real',
     baseURL: GEMINI,
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
     timeoutMs,
   });
 const completion = (message: Record<string, unknown>, finish_reason = 'stop') =>
-  json({ object: 'chat.completion', model: 'gemini-2.5-flash', choices: [{ index: 0, message, finish_reason }] });
+  json({ object: 'chat.completion', model: 'gemini-3.5-flash-lite', choices: [{ index: 0, message, finish_reason }] });
 
 describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', () => {
   it('runs the tool loop, keeps thought signatures, fills missing tool-call ids and answers in AI mode', async () => {
@@ -490,13 +490,13 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
       'Where is my order? Reach me at asha@example.com or +91 98765 43210',
       o.id,
     );
-    expect(r.body).toMatchObject({ mode: 'ai', provider: 'gemini', model: 'gemini-2.5-flash', grounded: true });
+    expect(r.body).toMatchObject({ mode: 'ai', provider: 'gemini', model: 'gemini-3.5-flash-lite', grounded: true });
     expect(r.body.answer).toContain('Ravi');
 
     expect(requests).toHaveLength(2);
     expect(requests[0]!.url).toBe(`${GEMINI}/chat/completions`);
     expect(requests[0]!.auth).toBe('Bearer test-gemini-key-not-real');
-    expect(requests[0]!.body).toMatchObject({ model: 'gemini-2.5-flash', tool_choice: 'auto' });
+    expect(requests[0]!.body).toMatchObject({ model: 'gemini-3.5-flash-lite', tool_choice: 'auto' });
     // contact details typed into the question never leave the server
     const userMsg = requests[0]!.body.messages.find((m: { role: string }) => m.role === 'user').content as string;
     expect(userMsg).toContain('[email]');

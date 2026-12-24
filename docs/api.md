@@ -187,7 +187,7 @@ Reconnect with `Last-Event-ID: <id>`: events after that id are replayed from `or
 * `classifyDelay` results are stored in `delay_classifications`; admins can list them at `GET /api/support/delays`.
 
 Configuration:
-- `AI_PROVIDER=gemini` (Cloudflare Worker only): Google Gemini through its OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai`. Set `AI_MODEL` (default `gemini-2.5-flash`), with the key in the Worker secret `AI_API_KEY`.
+- `AI_PROVIDER=gemini` (Cloudflare Worker only): Google Gemini through its OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai`. Set `AI_MODEL` (default `gemini-3.5-flash-lite`), with the key in the Worker secret `AI_API_KEY`.
 - `AI_PROVIDER=anthropic`: the official SDK. `AI_MODEL` defaults to `claude-opus-5-5`. The key comes from `AI_API_KEY` or `ANTHROPIC_API_KEY`.
 - `AI_PROVIDER=openai`: set `AI_API_KEY` and `AI_MODEL`. `AI_BASE_URL` is optional, for compatible endpoints.
 

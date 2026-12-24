@@ -17,7 +17,7 @@ import { AppError } from '../http/errors';
 import { log } from '../lib/log';
 import { SupportTools } from './tools';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /**
  * What a tool result looks like to the external model: only what an answer needs.

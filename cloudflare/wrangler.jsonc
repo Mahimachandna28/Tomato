@@ -125,7 +125,7 @@
         // Without it, support answers fall back to deterministic text
         // (fallback_reason: provider_disabled).
         "AI_PROVIDER": "gemini",
-        "AI_MODEL": "gemini-2.5-flash",
+        "AI_MODEL": "gemini-3.5-flash-lite",
         "OFFER_TTL_SECONDS": "30",
         "RIDER_OFFLINE_AFTER_SECONDS": "60",
         "PAYMENT_WEBHOOK_TOLERANCE_SECONDS": "300",
