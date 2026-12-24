@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { signAccessToken } from '../src/auth/jwt';
 import { loadConfig } from '../src/env';
 import { reserveDailyActors } from '../src/eval/service';
+import { STRICT_WINDOW_MS } from '../src/http/rate-limit';
 import {
   actors,
   call,
@@ -27,6 +28,11 @@ import {
  */
 
 let ipN = 0;
+/** Waits out the last 10 s of a fixed window so a burst is counted in one window. */
+const awayFromWindowEdge = async () => {
+  const left = STRICT_WINDOW_MS - (Date.now() % STRICT_WINDOW_MS);
+  if (left < 10_000) await new Promise((r) => setTimeout(r, left + 50));
+};
 const freshIp = () => `198.18.${Math.floor(ipN / 250)}.${(ipN++ % 250) + 1}`;
 
 async function admin(): Promise<string> {
@@ -285,6 +291,7 @@ describe('simulated (demo) payment', () => {
 
 describe('evaluator actor creation limits', () => {
   it('rate limits /api/eval/actors per IP (60 per minute) without affecting other IPs', async () => {
+    await awayFromWindowEdge();
     const ip = freshIp();
     const mint = (from: string) =>
       call('POST', '/api/eval/actors', { headers: { 'cf-connecting-ip': from }, body: { customers: 1, near: NEAR } });
@@ -297,6 +304,74 @@ describe('evaluator actor creation limits', () => {
     expect(last.headers.get('Retry-After')).toBe('60');
     expect((await mint(freshIp())).status).toBe(201);
   }, 60_000);
+
+  it('is exact under a concurrent burst: 100 parallel requests from one IP -> exactly 60 created, 40 refused', async () => {
+    await awayFromWindowEdge();
+    const ip = freshIp();
+    const results = await Promise.all(
+      Array.from({ length: 100 }, () =>
+        call('POST', '/api/eval/actors', { headers: { 'cf-connecting-ip': ip }, body: { customers: 1, near: NEAR } }),
+      ),
+    );
+    const ok = results.filter((r) => r.status === 201);
+    const refused = results.filter((r) => r.status === 429);
+    expect(ok).toHaveLength(60);
+    expect(refused).toHaveLength(40);
+    for (const r of refused) {
+      expect(r.body.error).toMatchObject({ code: 'RATE_LIMITED', details: { policy: 'eval_actors', limit: 60 } });
+      expect(r.headers.get('Retry-After')).toBe('60');
+    }
+    // success responses keep the evaluator contract
+    expect(ok[0]!.body.customers[0]).toEqual(
+      expect.objectContaining({ id: expect.any(String), token: expect.any(String) }),
+    );
+    // refused requests created nothing: exactly 60 customers exist for this burst
+    expect(new Set(ok.map((r) => r.body.customers[0].id)).size).toBe(60);
+    // a different IP is unaffected
+    expect(
+      (
+        await call('POST', '/api/eval/actors', {
+          headers: { 'cf-connecting-ip': freshIp() },
+          body: { customers: 1, near: NEAR },
+        })
+      ).status,
+    ).toBe(201);
+  }, 60_000);
+
+  it('sustained traffic: a full previous window does not carry over; the next window starts fresh', async () => {
+    await awayFromWindowEdge();
+    const ip = freshIp();
+    const now = Date.now();
+    const current = now - (now % STRICT_WINDOW_MS);
+    // the previous minute was used up completely by this IP
+    await db()
+      .prepare('INSERT INTO rate_limit_windows (key, window_start, count) VALUES (?, ?, 500)')
+      .bind(`eval_actors:ip:${ip}`, current - STRICT_WINDOW_MS)
+      .run();
+    const r = await call('POST', '/api/eval/actors', {
+      headers: { 'cf-connecting-ip': ip },
+      body: { customers: 1, near: NEAR },
+    });
+    expect(r.status).toBe(201);
+    const row = await db()
+      .prepare('SELECT count FROM rate_limit_windows WHERE key = ? AND window_start = ?')
+      .bind(`eval_actors:ip:${ip}`, current)
+      .first<{ count: number }>();
+    expect(row?.count).toBe(1);
+  });
+
+  it('falls back to the binding limiter if the counter table is missing (deploy before migration 0008)', async () => {
+    await db().prepare('ALTER TABLE rate_limit_windows RENAME TO rate_limit_windows_off').run();
+    try {
+      const r = await call('POST', '/api/eval/actors', {
+        headers: { 'cf-connecting-ip': freshIp() },
+        body: { customers: 1, near: NEAR },
+      });
+      expect(r.status).toBe(201);
+    } finally {
+      await db().prepare('ALTER TABLE rate_limit_windows_off RENAME TO rate_limit_windows').run();
+    }
+  });
 
   it('enforces the daily actor cap atomically and creates nothing when refused', async () => {
     const conf = loadConfig(env);

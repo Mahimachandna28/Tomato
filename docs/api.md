@@ -237,6 +237,8 @@ Redis sliding window per minute (headers `RateLimit-Limit`, `RateLimit-Remaining
 
 Disable with `RATE_LIMIT_ENABLED=false`.
 
+Cloudflare Worker: the same policies use Workers rate-limit bindings (fixed 60 s windows), except `POST /api/eval/actors`. That endpoint is limited to exactly 60 calls per minute per IP with an atomic D1 counter. The 429 body (`RATE_LIMITED`, `details.policy`, `details.limit`) and `Retry-After: 60` are the same.
+
 ## Error codes
 
 | HTTP | Codes |

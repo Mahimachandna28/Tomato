@@ -39,7 +39,7 @@ import { AppError, errorBody, parse, unwrap } from './errors';
 import { serveStatic } from './static';
 import { registerOAuth } from './oauth-routes';
 import { registerStorefront } from './storefront';
-import { POLICIES, rateLimit } from './rate-limit';
+import { POLICIES, rateLimit, strictRateLimit } from './rate-limit';
 
 const orderId = uuidParam('order id');
 const riderId = uuidParam('rider id');
@@ -335,7 +335,7 @@ export function createApp() {
     await next();
   };
   app.use('/api/eval/*', evalGate);
-  app.post('/api/eval/actors', rateLimit(POLICIES.evalActors), async (c) => {
+  app.post('/api/eval/actors', strictRateLimit(POLICIES.evalActors), async (c) => {
     const input = parse(CreateActorsSchema, (await jsonBody(c)) ?? {});
     return c.json(await createEvalActors(c.env.DB, cfg(c), requireSecrets(cfg(c)).jwtSecret, input), 201);
   });

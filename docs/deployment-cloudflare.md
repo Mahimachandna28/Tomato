@@ -66,6 +66,13 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
   offline only send a job to `tomato-dispatch`; the consumer calls the
   coordinator's `dispatch`, the only caller of `dispatchOrder`. No HTTP request
   runs dispatch (`test/queue-dispatch.test.ts`).
+- **When the queue refuses messages** (for example the Queues free-tier limit of
+  10,000 operations a day, which is per account): the coordinator skips the
+  queue for 60 s and runs the same `dispatch` itself, under the same order lock,
+  after the current operation releases its locks. Delayed retries wait for the
+  per-minute cron sweep, which re-dispatches READY orders without a live offer
+  the same way. Offers are not reservations on either path; accept enforces
+  capacity (`test/queue-fallback.test.ts`).
 - **Why keyed, not global.** A D1 round trip takes ~30–40 ms and an operation
   makes 4–9 of them, so one global lock capped the coordinator at ~4–6
   operations/s: under the 300-order load test, status changes waited 8–15 s.
@@ -190,7 +197,10 @@ live in their own realm:
   otherwise), and `GET /api/restaurants` lists only the caller's realm (admins see both);
 - the simulated payment (`/api/eval/payments/:orderId/succeed`) works only for an
   evaluator customer's own order, or for an admin;
-- actor creation is rate limited (60 calls per minute per IP, binding `RL_EVAL`) and
+- actor creation is rate limited to exactly 60 calls per minute per IP: an atomic D1
+  counter (`rate_limit_windows`, migration `0008_eval_rate_limit.sql`), because the
+  `RL_EVAL` binding counts per Cloudflare location and let bursts past the limit. If
+  the table is missing it falls back to the binding. It is also
   capped per UTC day (`EVAL_DAILY_ACTOR_LIMIT`, `429 EVAL_DAILY_LIMIT`).
 
 The evaluator's request and response formats are unchanged, and no key is needed.

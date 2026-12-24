@@ -35,7 +35,9 @@ import {
  * Offer expiry: the object keeps one alarm at the earliest PENDING offer's
  * deadline (+250 ms). When it fires, overdue offers are expired by the D1
  * clock and the orders are queued; the queue consumer offers each one to the
- * next nearest rider. Dispatch runs only in the queue consumer.
+ * next nearest rider. Dispatch runs in the queue consumer; only when the
+ * queue refuses messages (for example its daily limit) does the coordinator
+ * dispatch directly, under the same lock (see directDispatch).
  */
 export class DispatchCoordinator extends DurableObject<Env> {
   private readonly lock = new KeyedLock();
@@ -55,20 +57,45 @@ export class DispatchCoordinator extends DurableObject<Env> {
           order_id: job.order_id,
           trigger: job.trigger,
         };
-        try {
-          await this.env.DISPATCH_QUEUE.send(msg, delaySeconds ? { delaySeconds } : undefined);
-        } catch (err) {
-          // The cron recovery sweep re-dispatches READY orders without a live offer.
-          log('warn', 'queue send failed; cron recovery will pick the order up', {
-            order_id: job.order_id,
-            err: String(err),
-          });
+        if (Date.now() >= this.queueDownUntil) {
+          try {
+            await this.env.DISPATCH_QUEUE.send(msg, delaySeconds ? { delaySeconds } : undefined);
+            return;
+          } catch (err) {
+            // e.g. the Queues free-tier daily write limit: skip the queue for a while.
+            this.queueDownUntil = Date.now() + QUEUE_BYPASS_MS;
+            log('warn', 'queue send failed; dispatching directly', { order_id: job.order_id, err: String(err) });
+          }
         }
+        // Delayed retries wait for the per-minute cron sweep, which re-dispatches
+        // READY orders without a live offer (and comes back here).
+        if (delaySeconds) return;
+        this.ctx.waitUntil(this.directDispatch(msg));
       },
     };
   }
 
   private marked = false;
+  /** Until this time the queue is skipped and dispatch runs here directly (queue unavailable). */
+  queueDownUntil = 0;
+
+  /**
+   * Fallback when the queue refuses messages: the same dispatch the queue
+   * consumer runs, under the same order lock, started after the current
+   * operation releases its locks.
+   */
+  private async directDispatch(job: DispatchJob): Promise<void> {
+    try {
+      const res = await this.dispatch(job.order_id);
+      log('info', 'dispatch job (direct, queue unavailable)', {
+        order_id: job.order_id,
+        trigger: job.trigger,
+        result: res.ok ? res.value.kind : 'error',
+      });
+    } catch (err) {
+      log('error', 'direct dispatch failed; cron recovery will retry', { order_id: job.order_id, err: String(err) });
+    }
+  }
 
   /**
    * Runs an operation under keyed locks (`keys`) or alone (`'exclusive'`).
@@ -239,6 +266,9 @@ export class DispatchCoordinator extends DurableObject<Env> {
  * old one idle); "-enam" is the instance created next to the D1 primary.
  */
 export const COORDINATOR_NAME = 'global-enam';
+
+/** How long the queue is bypassed after a failed send before it is tried again. */
+export const QUEUE_BYPASS_MS = 60_000;
 
 /**
  * The coordinator stub every Worker invocation uses. The location hint places

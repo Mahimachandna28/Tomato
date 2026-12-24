@@ -35,6 +35,11 @@ export default {
         await env.DB.prepare(
           "DELETE FROM processed_messages WHERE created_at < CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000",
         ).run();
+        // Strict rate-limit windows older than an hour (table from migration 0008).
+        await env.DB.prepare('DELETE FROM rate_limit_windows WHERE window_start < ?')
+          .bind(Date.now() - 3_600_000)
+          .run()
+          .catch(() => undefined);
       })().catch((err: unknown) => log('error', 'scheduled maintenance failed', { err: String(err) })),
     );
   },

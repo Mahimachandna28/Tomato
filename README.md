@@ -16,8 +16,8 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 - **Cloudflare Workers.** One Worker (Hono, TypeScript) serves the API, the SSE streams and the TOMATO web app from the same origin.
 - **D1 (SQLite)** is the database: users, orders, payments, offers, assignments, events and the catalogue. Schema changes are numbered migrations in `cloudflare/migrations`.
 - **Durable Objects.** A `DispatchCoordinator` provides keyed locks (one per order, one per rider). Offer accept, reject and expiry and order transitions are therefore serialised, and the exact 30-second offer expiry is a Durable Object alarm.
-- **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider.
-- **Rate limiting** uses Workers rate-limit bindings. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
+- **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider. If the queue refuses messages (for example its free-tier daily limit), the Durable Object dispatches directly under the same lock.
+- **Rate limiting** uses Workers rate-limit bindings; evaluator actor creation uses an exact per-IP counter in D1. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
 
 **Locations.** The Worker does not use Redis.
 - Rider positions are stored in D1. Nearby riders and restaurants are found with an indexed **bounding-box query** (latitude/longitude ranges) followed by exact **Haversine** distances.

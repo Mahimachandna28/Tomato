@@ -10,6 +10,9 @@ import { loadConfig } from '../src/env';
 import {
   DEFAULT_GEMINI_MODEL,
   getAiProvider,
+  humanizeTimes,
+  localTime,
+  providerView,
   providerFailureReason,
   setAiDeadlineOverride,
   setAiProviderOverride,
@@ -725,5 +728,58 @@ describe('AI support: provider selection from environment settings', () => {
     );
     expect(pinned?.model).toBe('gemini-flash-latest');
     expect(getAiProvider(loadConfig({ ...base, AI_PROVIDER: 'gemini' } as never))).toBeNull();
+  });
+});
+
+describe('AI support: readable times', () => {
+  const now = Date.parse('2026-12-24T18:30:00Z');
+  it('formats ISO timestamps as India local clock times', () => {
+    expect(localTime('2026-12-24T18:42:14.050Z', now)).toBe('12:12 AM IST');
+    expect(localTime('2026-12-24T13:14:00Z', now)).toBe('6:44 PM IST');
+    expect(localTime('2026-12-26T13:14:00Z', now)).toBe('6:44 PM IST, 26 Dec');
+    expect(
+      humanizeTimes('The estimated time of arrival is 2026-12-24T13:14:00.000Z, though it is an estimate.', now),
+    ).toBe('The estimated time of arrival is 6:44 PM IST, though it is an estimate.');
+    expect(humanizeTimes('No times here.', now)).toBe('No times here.');
+  });
+
+  it('tool results sent to the model carry *_local times and eta minutes; the originals stay', () => {
+    const wire = providerView('getCustomerOrder', {
+      ok: true,
+      data: {
+        status: 'READY',
+        timestamps: { placed_at: '2026-12-24T13:00:00.000Z', delivered_at: null },
+        eta: { eta_seconds: 754, eta_at: '2026-12-24T13:14:00.000Z' },
+      },
+    }) as { data: { timestamps: Record<string, unknown>; eta: Record<string, unknown> } };
+    expect(wire.data.timestamps.placed_at).toBe('2026-12-24T13:00:00.000Z');
+    expect(wire.data.timestamps.placed_at_local).toMatch(/^\d{1,2}:\d{2} [AP]M IST/);
+    expect(wire.data.timestamps).not.toHaveProperty('delivered_at_local');
+    expect(wire.data.eta.eta_at_local).toMatch(/IST/);
+    expect(wire.data.eta.eta_minutes).toBe(13);
+  });
+
+  it('an AI answer that quotes a raw ISO time is returned with a local time instead', async () => {
+    const { a, o } = await assignedOrder();
+    setAiProviderOverride(
+      scripted([
+        (ctx) => ({
+          text: '',
+          stop: 'tool_use',
+          toolCalls: [
+            { id: 't1', name: 'getCustomerOrder', input: { orderId: ctx.orderId, customerId: ctx.customerId } },
+          ],
+        }),
+        () => ({
+          text: 'Your order is ready. It was placed at 2026-12-24T13:00:00.000Z and an ETA is an estimate.',
+          stop: 'end',
+          toolCalls: [],
+        }),
+      ]).provider,
+    );
+    const r = await ask(a.customers[0]!.token, 'Where is my order?', o.id);
+    expect(r.body.mode).toBe('ai');
+    expect(r.body.answer).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(r.body.answer).toMatch(/placed at \d{1,2}:\d{2} [AP]M IST/);
   });
 });

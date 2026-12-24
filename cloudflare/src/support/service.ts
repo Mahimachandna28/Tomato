@@ -29,6 +29,7 @@ export function providerView(name: string, output: Record<string, unknown>): Rec
   const out = structuredClone(output);
   const data = out.data as Record<string, unknown> | undefined;
   if (!out.ok || !data) return out;
+  addLocalTimes(data, Date.now());
   if (name === 'getLatestRiderLocation') {
     delete data.lat;
     delete data.lng;
@@ -47,6 +48,46 @@ export function providerView(name: string, output: Record<string, unknown>): Rec
     if (restaurant) data.restaurant = { name: restaurant.name };
   }
   return out;
+}
+
+const ISO_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})\b/g;
+const SUPPORT_TIME_ZONE = 'Asia/Kolkata';
+
+/** "6:44 PM IST", with the date ("6:44 PM IST, 25 Dec") when it is not within 12 hours of now. */
+export function localTime(iso: string, nowMs = Date.now()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const time = new Intl.DateTimeFormat('en-US', {
+    timeZone: SUPPORT_TIME_ZONE,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(d);
+  if (Math.abs(d.getTime() - nowMs) <= 12 * 3_600_000) return `${time} IST`;
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: SUPPORT_TIME_ZONE, day: 'numeric', month: 'short' }).format(
+    d,
+  );
+  return `${time} IST, ${day}`;
+}
+
+/** Rewrites any raw ISO timestamp left in a model answer as a local clock time. */
+export function humanizeTimes(answer: string, nowMs = Date.now()): string {
+  return answer.replace(ISO_RE, (m) => localTime(m, nowMs));
+}
+
+/** Adds a readable `<key>_local` next to every ISO timestamp, and minutes until the ETA. */
+function addLocalTimes(node: unknown, nowMs: number): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const x of node) addLocalTimes(x, nowMs);
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string' && new RegExp(`^${ISO_RE.source}$`).test(v)) obj[`${k}_local`] = localTime(v, nowMs);
+    else addLocalTimes(v, nowMs);
+  }
+  if (typeof obj.eta_seconds === 'number') obj.eta_minutes = Math.max(0, Math.round(obj.eta_seconds / 60));
 }
 
 /** Masks contact details a customer might type into the question before it leaves the server. */
@@ -275,7 +316,12 @@ async function aiAnswer(
     if (turn.stop === 'max_tokens') return { answer: '', classification, failure: 'provider_truncated' };
     if (turn.toolCalls.length === 0) {
       const violation = groundingViolation(turn.text, logEntries, scope);
-      return { answer: turn.text, classification, failure: violation ? `grounding_${violation}` : null };
+      // Times are rewritten only after the grounding check has passed on the model's own text.
+      return {
+        answer: violation ? turn.text : humanizeTimes(turn.text),
+        classification,
+        failure: violation ? `grounding_${violation}` : null,
+      };
     }
     toolCalls += turn.toolCalls.length;
     if (toolCalls > MAX_TOOL_CALLS) return { answer: '', classification, failure: 'tool_call_limit' };
