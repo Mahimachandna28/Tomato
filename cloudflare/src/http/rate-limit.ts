@@ -30,15 +30,19 @@ export const POLICIES = {
 } as const satisfies Record<string, { binding: string; name: string; limit: number; key: KeyStrategy }>;
 
 /**
- * Exact per-IP limit backed by D1 (fixed 60 s windows, one atomic upsert per
- * request). Same 429 body and headers as rateLimit(). Used where a burst past
- * the limit matters (evaluator actor creation). If the counter table is not
- * there yet (deploy before migration 0008), it falls back to the binding.
+ * Exact limit backed by D1 (fixed 60 s windows, one atomic upsert per request),
+ * keyed by client IP or, for 'user' policies, by the signed-in user. Same 429 body
+ * and headers as rateLimit(). Used where a burst past the limit matters (evaluator
+ * actor creation and evaluator order creation): the Workers binding is approximate
+ * per location and lets bursts through. If the counter table is not there yet
+ * (deploy before migration 0008), it falls back to the binding.
  */
 export function strictRateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]): MiddlewareHandler<AppEnv> {
   const fallback = rateLimit(policy);
   return async (c, next) => {
     const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+    const auth = c.var.auth;
+    const subject = policy.key === 'user' && auth ? `u:${auth.userId}` : `ip:${ip}`;
     const now = Date.now();
     const windowStart = now - (now % STRICT_WINDOW_MS);
     let count: number;
@@ -48,7 +52,7 @@ export function strictRateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]
            ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
          RETURNING count`,
       )
-        .bind(`${policy.name}:ip:${ip}`, windowStart)
+        .bind(`${policy.name}:${subject}`, windowStart)
         .first<{ count: number }>();
       count = row?.count ?? 1;
     } catch (err) {
@@ -101,15 +105,17 @@ export function rateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]): Mid
 }
 
 /**
- * POST /api/orders. Real customers keep `orderCreate` (60 a minute per user). Evaluator
- * customers (customers.is_eval = 1, created by POST /api/eval/actors) use their own,
- * higher limits: 600 a minute per customer and 1,200 a minute per client IP, both enforced.
- * Runs after authenticate and authorize('customer'); one primary-key read for the realm.
+ * POST /api/orders. Real customers keep `orderCreate` (60 a minute per user, Workers
+ * binding, unchanged). Evaluator customers (customers.is_eval = 1, created by
+ * POST /api/eval/actors) use their own, higher limits: 600 a minute per customer and
+ * 1,200 a minute per client IP, both exact D1 counters (the binding's per-location
+ * approximation let evaluator bursts far past these on staging). Runs after
+ * authenticate and authorize('customer'); one primary-key read for the realm.
  */
 export function orderCreateRateLimit(): MiddlewareHandler<AppEnv> {
   const real = rateLimit(POLICIES.orderCreate);
-  const evalUser = rateLimit(POLICIES.evalOrderCreate);
-  const evalIp = rateLimit(POLICIES.evalOrderCreateIp);
+  const evalUser = strictRateLimit(POLICIES.evalOrderCreate);
+  const evalIp = strictRateLimit(POLICIES.evalOrderCreateIp);
   return async (c, next) => {
     const auth = c.var.auth;
     const isEval =

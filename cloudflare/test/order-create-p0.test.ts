@@ -1,19 +1,13 @@
-import { env } from 'cloudflare:workers';
-import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import type { AppEnv } from '../src/http/context';
-import type { AppError } from '../src/http/errors';
-import { orderCreateRateLimit } from '../src/http/rate-limit';
 import { actors, call, db, type Actors } from './helpers';
 
 /**
  * POST /api/orders:
  * - Idempotency-Key is optional. With a key: replay, reuse rejection, one order under concurrency.
  *   Without a key: a new order on every request (no de-duplication).
- * - Order-creation limits: real customers 60/min per customer; evaluator customers 600/min per
- *   customer and 1,200/min per IP, on separate counters so neither realm uses the other's budget.
- *   The 60 and 600 limits run against the real rate-limit bindings; the per-IP layer is checked
- *   with counting limiters (1,200 requests do not fit in one 60 s window in this runtime).
+ * - Order-creation limits: real customers 60/min per customer (Workers binding); evaluator
+ *   customers 600/min per customer and 1,200/min per IP (exact D1 counters), on separate
+ *   counters so neither realm uses the other's budget.
  */
 
 let ipN = 0;
@@ -184,7 +178,7 @@ describe('POST /api/orders: order-creation limits by realm', () => {
     expect(statuses.filter((s) => s === 400)).toHaveLength(600);
     expect(last.status).toBe(429);
     expect(last.body.error.details).toMatchObject({ policy: 'eval_order_create', limit: 600 });
-  });
+  }, 150_000);
 
   it('the realms do not share budgets in either direction', async () => {
     await awayFromWindowEdge(45_000);
@@ -214,76 +208,70 @@ describe('POST /api/orders: order-creation limits by realm', () => {
   }, 120_000);
 });
 
-/**
- * Which counters each realm uses, with counting limiters in place of the bindings (the 60 and 600
- * limits run against the real bindings above; 1,200 requests do not fit in one window here).
- */
-describe('orderCreateRateLimit routing', () => {
-  function counting(limit: number) {
-    const keys = new Map<string, number>();
-    return {
-      keys,
-      limit: async ({ key }: { key: string }) => {
-        const n = (keys.get(key) ?? 0) + 1;
-        keys.set(key, n);
-        return { success: n <= limit };
-      },
-    };
-  }
-  function harness() {
-    const real = counting(60);
-    const evalUser = counting(600);
-    const evalIp = counting(5); // a small per-IP cap keeps this fast
-    const app = new Hono<AppEnv>();
-    app.onError((err) => {
-      const e = err as AppError;
-      return new Response(JSON.stringify({ code: e.code, details: e.details }), { status: e.statusCode ?? 500 });
-    });
-    app.post(
-      '/o',
-      async (c, next) => {
-        c.set('auth', JSON.parse(c.req.header('x-auth')!));
-        await next();
-      },
-      orderCreateRateLimit(),
-      (c) => c.text('ok'),
-    );
-    const bindings = { ...env, RL_ORDER_CREATE: real, RL_ORDER_CREATE_EVAL: evalUser, RL_ORDER_CREATE_EVAL_IP: evalIp };
-    const send = (auth: object, ip: string) =>
-      app.request(
-        '/o',
-        { method: 'POST', headers: { 'x-auth': JSON.stringify(auth), 'cf-connecting-ip': ip } },
-        bindings,
-      );
-    return { real, evalUser, evalIp, send };
-  }
+/** Exact D1 counters for evaluator order creation (rate_limit_windows); real customers never touch them. */
+describe('evaluator order limits are exact D1 counters', () => {
+  const windowStart = () => Date.now() - (Date.now() % 60_000);
+  const counter = (key: string) =>
+    db()
+      .prepare('SELECT count FROM rate_limit_windows WHERE key = ? AND window_start = ?')
+      .bind(key, windowStart())
+      .first<{ count: number }>()
+      .then((r) => r?.count ?? 0);
+  const seed = (key: string, count: number) =>
+    db()
+      .prepare(
+        'INSERT INTO rate_limit_windows (key, window_start, count) VALUES (?, ?, ?) ON CONFLICT (key, window_start) DO UPDATE SET count = excluded.count',
+      )
+      .bind(key, windowStart(), count)
+      .run();
+  const userIdOf = async (customerId: string) =>
+    (await db().prepare('SELECT user_id FROM customers WHERE id = ?').bind(customerId).first<{ user_id: string }>())!
+      .user_id;
 
-  it('evaluator customers count against the evaluator per-customer and per-IP limits only', async () => {
+  it('each evaluator request counts once per customer and once per IP', async () => {
+    await awayFromWindowEdge();
     const a = await actors({ riders: 0, restaurants: 0, customers: 2 });
-    const h = harness();
-    const ctx = (i: number) => ({ userId: `u-${a.customers[i]!.id}`, role: 'customer', actorId: a.customers[i]!.id });
-    const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) statuses.push((await h.send(ctx(i % 2), '198.19.250.1')).status);
-    // the shared per-IP cap stops the 6th, whichever evaluator customer sends it
-    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
-    const over = (await (await h.send(ctx(0), '198.19.250.1')).json()) as { details: { policy: string } };
-    expect(over.details.policy).toBe('eval_order_create_ip');
-    expect(h.real.keys.size).toBe(0);
-    expect([...h.evalIp.keys.keys()]).toEqual(['eval_order_create_ip:ip:198.19.250.1']);
-    expect([...h.evalUser.keys.keys()].sort()).toEqual(
-      [`eval_order_create:u:u-${a.customers[0]!.id}`, `eval_order_create:u:u-${a.customers[1]!.id}`].sort(),
-    );
-    // another IP has its own evaluator budget
-    expect((await h.send(ctx(0), '198.19.250.2')).status).toBe(200);
+    const ip = freshIp();
+    for (let i = 0; i < 3; i++) await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip });
+    await post(a.customers[1]!.token, cheapBody, { 'cf-connecting-ip': ip });
+    expect(await counter(`eval_order_create:u:${await userIdOf(a.customers[0]!.id)}`)).toBe(3);
+    expect(await counter(`eval_order_create:u:${await userIdOf(a.customers[1]!.id)}`)).toBe(1);
+    expect(await counter(`eval_order_create_ip:ip:${ip}`)).toBe(4);
   });
 
-  it('real customers count against order_create only', async () => {
+  it('the 1,200-a-minute per-IP cap is exact and shared by evaluator customers; another IP is unaffected', async () => {
+    await awayFromWindowEdge();
+    const a = await actors({ riders: 0, restaurants: 0, customers: 2 });
+    const ip = freshIp();
+    await seed(`eval_order_create_ip:ip:${ip}`, 1198);
+    expect((await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip })).status).toBe(400); // 1,199
+    expect((await post(a.customers[1]!.token, cheapBody, { 'cf-connecting-ip': ip })).status).toBe(400); // 1,200
+    const over = await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip }); // 1,201
+    expect(over.status).toBe(429);
+    expect(over.body.error.details).toMatchObject({ policy: 'eval_order_create_ip', limit: 1200 });
+    expect(over.headers.get('Retry-After')).toBe('60');
+    expect((await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': freshIp() })).status).toBe(400);
+  });
+
+  it('the 600-a-minute per-customer cap is exact; another evaluator customer is unaffected', async () => {
+    await awayFromWindowEdge();
+    const a = await actors({ riders: 0, restaurants: 0, customers: 2 });
+    const ip = freshIp();
+    await seed(`eval_order_create:u:${await userIdOf(a.customers[0]!.id)}`, 599);
+    expect((await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip })).status).toBe(400); // 600
+    const over = await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip }); // 601
+    expect(over.status).toBe(429);
+    expect(over.body.error.details).toMatchObject({ policy: 'eval_order_create', limit: 600 });
+    expect((await post(a.customers[1]!.token, cheapBody, { 'cf-connecting-ip': ip })).status).toBe(400);
+  });
+
+  it('real customers do not touch the evaluator counters', async () => {
+    await awayFromWindowEdge();
     const a = await actors({ riders: 0, restaurants: 1, customers: 1 });
     await makeReal(a);
-    const h = harness();
-    const ctx = { userId: 'u-real', role: 'customer', actorId: a.customers[0]!.id };
-    for (let i = 0; i < 10; i++) expect((await h.send(ctx, '198.19.250.3')).status).toBe(200);
-    expect([...h.real.keys.entries()]).toEqual([['order_create:u:u-real', 10]]);
-    expect(h.evalUser.keys.size + h.evalIp.keys.size).toBe(0);
+    const ip = freshIp();
+    for (let i = 0; i < 5; i++) await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip });
+    expect(await counter(`eval_order_create:u:${await userIdOf(a.customers[0]!.id)}`)).toBe(0);
+    expect(await counter(`eval_order_create_ip:ip:${ip}`)).toBe(0);
   });
 });
