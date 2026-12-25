@@ -15,15 +15,18 @@ import { TOOL_SPECS, type ToolOutput, type ToolScope } from '../../../src/module
 import type { Config } from '../env';
 import { AppError } from '../http/errors';
 import { log } from '../lib/log';
-import { SupportTools } from './tools';
+import { CUSTOMER_ALIAS, SupportTools } from './tools';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /**
  * What a tool result looks like to the external model: only what an answer needs.
  * The full output stays server-side for the grounding check and the fallback.
- * Dropped: raw rider coordinates, internal rider/restaurant ids, the rider's
- * surname. Distance, age and direction are enough to say where the rider is.
+ * No personal data leaves the server: dropped are raw rider coordinates, internal
+ * rider/restaurant ids, the rider's name (the model only learns that a rider is
+ * assigned) and the free-text cancel reason (only whether one was recorded).
+ * The customer is named by CUSTOMER_ALIAS, never by its id. Distance, age and
+ * direction are enough to say where the rider is.
  */
 export function providerView(name: string, output: Record<string, unknown>): Record<string, unknown> {
   const out = structuredClone(output);
@@ -36,16 +39,10 @@ export function providerView(name: string, output: Record<string, unknown>): Rec
     delete data.rider_id;
   }
   if (name === 'getCustomerOrder') {
-    const rider = data.rider as { id?: string; name?: string | null } | null;
-    if (rider)
-      data.rider = {
-        first_name:
-          String(rider.name ?? '')
-            .trim()
-            .split(/\s+/)[0] || 'your rider',
-      };
+    if (data.rider) data.rider = { assigned: true };
     const restaurant = data.restaurant as { id?: string; name?: string } | undefined;
     if (restaurant) data.restaurant = { name: restaurant.name };
+    if ('cancel_reason' in data) data.cancel_reason = data.cancel_reason ? 'recorded (not shown)' : null;
   }
   return out;
 }
@@ -310,7 +307,7 @@ async function aiAnswer(
   const convo = provider.open(SUPPORT_SYSTEM_PROMPT, TOOL_SPECS);
   let classification: Classification = null;
   let toolCalls = 0;
-  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, scope.customerId, redactQuestion(question)));
+  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, CUSTOMER_ALIAS, redactQuestion(question)));
   for (let i = 0; i < MAX_MODEL_TURNS; i++) {
     if (turn.stop === 'refusal') return { answer: '', classification, failure: 'provider_refusal' };
     if (turn.stop === 'max_tokens') return { answer: '', classification, failure: 'provider_truncated' };

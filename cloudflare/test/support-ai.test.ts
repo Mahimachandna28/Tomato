@@ -468,7 +468,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
                   type: 'function',
                   function: {
                     name: 'getCustomerOrder',
-                    arguments: JSON.stringify({ orderId: o.id, customerId: a.customers[0]!.id }),
+                    arguments: JSON.stringify({ orderId: o.id, customerId: 'current-customer' }),
                   },
                   extra_content: { google: { thought_signature: 'sig-abc' } },
                 },
@@ -476,7 +476,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
                   type: 'function',
                   function: {
                     name: 'getLatestRiderLocation',
-                    arguments: JSON.stringify({ orderId: o.id, customerId: a.customers[0]!.id }),
+                    arguments: JSON.stringify({ orderId: o.id, customerId: 'current-customer' }),
                   },
                 },
               ],
@@ -485,7 +485,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
           )
         : completion({
             role: 'assistant',
-            content: 'Your order is ready at the restaurant and Ravi, your rider, is heading there now.',
+            content: 'Your order is ready at the restaurant and your rider is heading there now.',
           }),
     );
     setAiProviderOverride(gemini());
@@ -495,7 +495,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
       o.id,
     );
     expect(r.body).toMatchObject({ mode: 'ai', provider: 'gemini', model: 'gemini-3.5-flash-lite', grounded: true });
-    expect(r.body.answer).toContain('Ravi');
+    expect(r.body.answer).toContain('your rider');
 
     expect(requests).toHaveLength(2);
     expect(requests[0]!.url).toBe(`${GEMINI}/chat/completions`);
@@ -516,9 +516,10 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     const toolMsgs = followUp.filter((m) => m.role === 'tool');
     expect(toolMsgs.map((m) => m.tool_call_id)).toEqual(ids);
 
-    // data minimisation: no rider coordinates or internal ids, rider first name only
+    // data minimisation: no rider name, coordinates or internal ids; the customer by alias only
+    expect(userMsg).toContain('Customer id: current-customer');
     const orderOut = JSON.parse(toolMsgs[0].content);
-    expect(orderOut.data.rider).toEqual({ first_name: 'Ravi' });
+    expect(orderOut.data.rider).toEqual({ assigned: true });
     expect(orderOut.data.restaurant).toEqual({ name: expect.any(String) });
     const locOut = JSON.parse(toolMsgs[1].content);
     expect(locOut.data.available).toBe(true);
@@ -528,6 +529,9 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     expect(locOut.data).toHaveProperty('straight_line_km_to_target');
     const everything = JSON.stringify(requests.map((q) => q.body));
     expect(everything).not.toContain('Sharma');
+    expect(everything).not.toContain('Ravi');
+    expect(everything).not.toContain(a.customers[0]!.id);
+    expect(everything).not.toContain(rider.id);
     expect(everything).not.toContain(rider.id);
   });
 
@@ -741,6 +745,54 @@ describe('AI support: readable times', () => {
       humanizeTimes('The estimated time of arrival is 2026-12-24T13:14:00.000Z, though it is an estimate.', now),
     ).toBe('The estimated time of arrival is 6:44 PM IST, though it is an estimate.');
     expect(humanizeTimes('No times here.', now)).toBe('No times here.');
+  });
+
+  it('the model never sees a free-text cancel reason, only that one was recorded', () => {
+    const wire = providerView('getCustomerOrder', {
+      ok: true,
+      data: {
+        status: 'CANCELLED',
+        cancel_reason: 'Customer Asha at 12 MG Road did not answer',
+        rider: { id: 'r1', name: 'Ravi K' },
+      },
+    }) as { data: Record<string, unknown> };
+    expect(wire.data.cancel_reason).toBe('recorded (not shown)');
+    expect(wire.data.rider).toEqual({ assigned: true });
+    expect(JSON.stringify(wire)).not.toMatch(/Asha|MG Road|Ravi|r1/);
+    const none = providerView('getCustomerOrder', {
+      ok: true,
+      data: { status: 'READY', cancel_reason: null, rider: null },
+    }) as {
+      data: Record<string, unknown>;
+    };
+    expect(none.data.cancel_reason).toBeNull();
+    expect(none.data.rider).toBeNull();
+  });
+
+  it('tools accept the customer alias for the request customer and still refuse any other customer id', async () => {
+    const { a, o } = await assignedOrder();
+    const seen: string[] = [];
+    setAiProviderOverride(
+      scripted(
+        [
+          (ctx) => ({
+            text: '',
+            stop: 'tool_use',
+            toolCalls: [
+              { id: 't1', name: 'getCustomerOrder', input: { orderId: ctx.orderId, customerId: ctx.customerId } },
+              { id: 't2', name: 'getOrderTimeline', input: { orderId: ctx.orderId, customerId: a.customers[1]!.id } },
+            ],
+          }),
+          () => ({ text: 'Your order is ready at the restaurant.', stop: 'end', toolCalls: [] }),
+        ],
+        { opened: 0, results: seen },
+      ).provider,
+    );
+    const r = await ask(a.customers[0]!.token, 'Status?', o.id);
+    expect(r.body).toMatchObject({ mode: 'ai', grounded: true });
+    expect(JSON.parse(seen[0]!).ok).toBe(true);
+    expect(JSON.parse(seen[1]!)).toMatchObject({ ok: false, error: 'ORDER_NOT_FOUND' });
+    expect(seen.join()).not.toContain(a.customers[0]!.id);
   });
 
   it('tool results sent to the model carry *_local times and eta minutes; the originals stay', () => {

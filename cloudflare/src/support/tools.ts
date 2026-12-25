@@ -49,6 +49,13 @@ const notFound = (): ToolOutput => ({
   message: 'No order with that id exists for this customer.',
 });
 
+/**
+ * The customer id the external model sees and passes back to the tools: a fixed alias
+ * for "the customer of this request". The real id never leaves the server; the tools
+ * are already scoped to the authenticated customer, and any other id is refused.
+ */
+export const CUSTOMER_ALIAS = 'current-customer';
+
 export class SupportTools {
   constructor(
     private readonly db: D1Database,
@@ -58,7 +65,7 @@ export class SupportTools {
 
   private async load(orderId: unknown, customerId?: unknown): Promise<ScopedOrder | null> {
     if (typeof orderId !== 'string' || orderId !== this.scope.orderId) return null;
-    if (customerId !== undefined && customerId !== this.scope.customerId) return null;
+    if (customerId !== undefined && customerId !== this.scope.customerId && customerId !== CUSTOMER_ALIAS) return null;
     return this.db
       .prepare(
         `SELECT o.*, r.id AS restaurant_id, r.name AS restaurant_name, r.lat AS restaurant_lat, r.lng AS restaurant_lng,
