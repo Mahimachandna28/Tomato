@@ -248,7 +248,7 @@ Redis sliding window per minute (headers `RateLimit-Limit`, `RateLimit-Remaining
 
 Disable with `RATE_LIMIT_ENABLED=false`.
 
-Cloudflare Worker: the same policies use Workers rate-limit bindings (fixed 60 s windows), except `POST /api/eval/actors`. That endpoint is limited to exactly 60 calls per minute per IP with an atomic D1 counter. `POST /api/orders` from evaluator customers (created by `POST /api/eval/actors`) uses separate, exact D1 counters: 600 a minute per customer and 1,200 a minute per IP, so load tests are not cut off at 60 while real customers keep their 60-a-minute limit. The 429 body (`RATE_LIMITED`, `details.policy`, `details.limit`) and `Retry-After: 60` are the same.
+Cloudflare Worker: the same policies use Workers rate-limit bindings (fixed 60 s windows), except `POST /api/eval/actors` and `POST /api/orders`, which use atomic D1 counters and are exact. `POST /api/eval/actors` allows exactly 60 calls per minute per IP. `POST /api/orders` allows exactly 60 a minute per real customer (the 61st gets 429 `order_create`); evaluator customers (created by `POST /api/eval/actors`) have separate counters, 600 a minute per customer and 1,200 a minute per IP, so load tests are not cut off at 60. The 429 body (`RATE_LIMITED`, `details.policy`, `details.limit`) and `Retry-After: 60` are the same.
 
 ## Error codes
 

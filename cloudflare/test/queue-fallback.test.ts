@@ -37,6 +37,67 @@ afterEach(async () => {
   });
 });
 
+/** DISPATCH_USE_QUEUE=false (staging): the queue is never called; dispatch runs directly. */
+async function disableQueue(): Promise<void> {
+  sends = 0;
+  await runInDurableObject(stub(), (raw: unknown) => {
+    const instance = raw as DispatchCoordinator;
+    const real = (instance as unknown as { env: typeof env }).env;
+    (instance as unknown as { env: typeof env }).env = {
+      ...real,
+      DISPATCH_USE_QUEUE: 'false',
+      DISPATCH_QUEUE: {
+        send: async () => {
+          sends++;
+        },
+      } as unknown as typeof env.DISPATCH_QUEUE,
+    };
+    instance.queueDownUntil = 0;
+  });
+}
+
+describe('dispatch with the queue switched off (DISPATCH_USE_QUEUE=false)', () => {
+  it('orders are offered without a single queue operation; no double assignment, capacity respected', async () => {
+    await parkAllRiders();
+    const a = await actors({ riders: 2, restaurants: 1, customers: 3, rider_capacity: 1 });
+    await disableQueue();
+    const orders = await Promise.all([0, 1, 2].map((i) => readyOrder(a, 0, i)));
+    // two riders with capacity 1: two orders are offered, each to a different rider
+    const offered = new Map<string, string>();
+    await waitFor(async () => {
+      for (const r of a.riders) {
+        const res = await call('GET', `/api/riders/${r.id}/offers`, { token: r.token });
+        for (const o of res.body.offers as { order_id: string }[]) offered.set(o.order_id, r.id);
+      }
+      return offered.size >= 2;
+    });
+    for (const r of a.riders) {
+      const res = await call('GET', `/api/riders/${r.id}/offers`, { token: r.token });
+      const mine = (res.body.offers as { order_id: string; offer_id: string }[])[0];
+      if (mine) await call('POST', `/api/riders/${r.id}/offers/${mine.offer_id}/accept`, { token: r.token });
+    }
+    const rows = (
+      await db()
+        .prepare(
+          `SELECT o.id, o.assigned_rider_id, (SELECT count(*) FROM rider_assignments x WHERE x.order_id = o.id AND x.status = 'ACTIVE') AS active
+             FROM orders o WHERE o.id IN (?, ?, ?)`,
+        )
+        .bind(...orders.map((o) => o.id))
+        .all<{ id: string; assigned_rider_id: string | null; active: number }>()
+    ).results;
+    const assigned = rows.filter((r) => r.assigned_rider_id);
+    expect(assigned).toHaveLength(2);
+    expect(new Set(assigned.map((r) => r.assigned_rider_id)).size).toBe(2);
+    expect(rows.every((r) => r.active <= 1)).toBe(true);
+    const over = await db()
+      .prepare(`SELECT count(*) AS n FROM riders WHERE id IN (?, ?) AND active_count > capacity`)
+      .bind(a.riders[0]!.id, a.riders[1]!.id)
+      .first<{ n: number }>();
+    expect(over!.n).toBe(0);
+    expect(sends).toBe(0);
+  });
+});
+
 describe('dispatch when the queue is unavailable', () => {
   it('a READY order is offered directly; after the first failure the queue is bypassed', async () => {
     await parkAllRiders();

@@ -273,5 +273,19 @@ describe('evaluator order limits are exact D1 counters', () => {
     for (let i = 0; i < 5; i++) await post(a.customers[0]!.token, cheapBody, { 'cf-connecting-ip': ip });
     expect(await counter(`eval_order_create:u:${await userIdOf(a.customers[0]!.id)}`)).toBe(0);
     expect(await counter(`eval_order_create_ip:ip:${ip}`)).toBe(0);
+    // their own limit is an exact D1 counter too
+    expect(await counter(`order_create:u:${await userIdOf(a.customers[0]!.id)}`)).toBe(5);
+  });
+
+  it('the real-customer 60-a-minute limit is exact; another customer is unaffected', async () => {
+    await awayFromWindowEdge();
+    const a = await actors({ riders: 0, restaurants: 1, customers: 2 });
+    await makeReal(a);
+    await seed(`order_create:u:${await userIdOf(a.customers[0]!.id)}`, 59);
+    expect((await post(a.customers[0]!.token, cheapBody)).status).toBe(400); // 60th: allowed (bad body)
+    const over = await post(a.customers[0]!.token, cheapBody); // 61st
+    expect(over.status).toBe(429);
+    expect(over.body.error.details).toMatchObject({ policy: 'order_create', limit: 60 });
+    expect((await post(a.customers[1]!.token, cheapBody)).status).toBe(400);
   });
 });

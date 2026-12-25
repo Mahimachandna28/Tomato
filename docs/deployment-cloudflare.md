@@ -74,6 +74,10 @@ Browser ──HTTPS──▶ Worker "tomato-live" (Hono)
   order); the per-minute cron sweep still re-dispatches READY orders without a
   live offer. Offers are not reservations on either path; accept enforces
   capacity (`test/queue-fallback.test.ts`).
+- **`DISPATCH_USE_QUEUE=false`** runs that direct path always and never touches
+  the queue. Staging sets it, so test traffic does not spend the daily Queues
+  operations the account shares with production. Direct-dispatch log lines
+  carry `queue: "disabled"` or `queue: "unavailable"`.
 - **Why keyed, not global.** A D1 round trip takes ~30–40 ms and an operation
   makes 4–9 of them, so one global lock capped the coordinator at ~4–6
   operations/s: under the 300-order load test, status changes waited 8–15 s.

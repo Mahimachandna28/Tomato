@@ -113,7 +113,9 @@ export function rateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]): Mid
  * authenticate and authorize('customer'); one primary-key read for the realm.
  */
 export function orderCreateRateLimit(): MiddlewareHandler<AppEnv> {
-  const real = rateLimit(POLICIES.orderCreate);
+  // Exact D1 counter per customer (60/min), like the evaluator limits; the binding is only the
+  // fallback when the table is missing.
+  const real = strictRateLimit(POLICIES.orderCreate);
   const evalUser = strictRateLimit(POLICIES.evalOrderCreate);
   const evalIp = strictRateLimit(POLICIES.evalOrderCreateIp);
   return async (c, next) => {

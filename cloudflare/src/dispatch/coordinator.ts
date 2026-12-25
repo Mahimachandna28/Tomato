@@ -57,7 +57,7 @@ export class DispatchCoordinator extends DurableObject<Env> {
           order_id: job.order_id,
           trigger: job.trigger,
         };
-        if (Date.now() >= this.queueDownUntil) {
+        if (conf.dispatchUseQueue && Date.now() >= this.queueDownUntil) {
           try {
             await this.env.DISPATCH_QUEUE.send(msg, delaySeconds ? { delaySeconds } : undefined);
             return;
@@ -102,6 +102,7 @@ export class DispatchCoordinator extends DurableObject<Env> {
           trigger: job.trigger,
           attempt,
           result: kind,
+          queue: loadConfig(this.env).dispatchUseQueue ? 'unavailable' : 'disabled',
         });
         if (kind !== 'no_candidates' || attempt >= max) return;
         wait = Math.min(30, 2 ** attempt);

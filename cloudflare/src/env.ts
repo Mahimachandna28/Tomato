@@ -23,6 +23,7 @@ export interface Env {
   EVAL_DISPATCH_EXPIRY_HOURS?: string;
   AI_API_KEY?: string;
   AI_MAX_CALLS_PER_MINUTE?: string;
+  DISPATCH_USE_QUEUE?: string;
   AI_MAX_CALLS_PER_DAY?: string;
   /** Google sign-in (optional; enabled when both values are set). */
   GOOGLE_CLIENT_ID?: string;
@@ -67,6 +68,13 @@ export function loadConfig(env: Env) {
      * affected. 0 turns the cutoff off.
      */
     evalDispatchExpiryHours: Math.max(0, num(env.EVAL_DISPATCH_EXPIRY_HOURS, 3)),
+
+    /**
+     * false: dispatch runs directly in the coordinator and never touches Cloudflare Queues.
+     * Staging uses this so its test traffic does not spend the Queues daily operations the
+     * account shares with production.
+     */
+    dispatchUseQueue: bool(env.DISPATCH_USE_QUEUE, true),
 
     offerTtlSeconds: num(env.OFFER_TTL_SECONDS, 30),
     dispatchRadiusKm: num(env.DISPATCH_RADIUS_KM, 5),
