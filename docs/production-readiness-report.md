@@ -85,7 +85,7 @@ The release fixes both drains:
 - migration `0005` plus the expiry stops re-queuing stale evaluator orders;
 - the queue fallback keeps dispatch working if Queues runs out again.
 
-Until it is released, D1 reads are expected to run out again today, at an estimated 16:00–20:00 UTC. Production reads will then fail until midnight UTC, as they did yesterday. Production data was not touched.
+The D1 read drain is fixed on both databases (see section 8). The Queues drain remains until the release.
 
 ## 6. Owner decisions needed
 
@@ -101,3 +101,14 @@ Until it is released, D1 reads are expected to run out again today, at an estima
 - The per-IP limit is per IP; `EVAL_DAILY_ACTOR_LIMIT` is the hard bound.
 - Gemini free-tier rate limits are not confirmed from Google's documentation.
 - Public rider and restaurant self-signup flag; opening hours stored but not enforced.
+
+## 8. Production change on 2026-12-25 (approved by the owner)
+
+Only migration `0009`'s statement was run on production, at 07:02 UTC:
+`CREATE INDEX IF NOT EXISTS idx_processed_messages_created_at ON processed_messages (created_at)`.
+
+- Restore point taken first: Time Travel bookmark `0000000b-00001107-0000514c-11e3bde9b40e36018796995ee686c9ef`.
+- No rows changed: `processed_messages` held 2,169 rows before and after. The preserved audit event is still REJECTED, `order_not_found`. `/health` returns 200.
+- The cleanup now uses the index (`SEARCH … USING INDEX idx_processed_messages_created_at`). Production reads fell from about 2,180 rows a minute to 12–19 (about 3.1M a day down to about 25k).
+- It was run with `d1 execute`, not `migrations apply`, so the pending `0005`–`0008` were not applied. `d1_migrations` still ends at `0004`. When the full release runs `migrations apply`, `0009` runs again and does nothing (`IF NOT EXISTS`).
+- Production code is unchanged (version `51219859`). Queues stays exhausted until 00:00 UTC, so production dispatch remains stalled until then or until the release.

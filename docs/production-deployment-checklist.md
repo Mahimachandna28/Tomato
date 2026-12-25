@@ -60,7 +60,7 @@ npx wrangler d1 export DB --remote --output /secure/local/tomato-prod-$(date -u 
    - `0006`: adds `checkout_sessions` and rebuilds `payment_attempts` by copy, drop and rename (0 rows on production).
    - `0007`: adds catalogue columns (additive).
    - `0008`: adds the `rate_limit_windows` table (additive).
-   - `0009`: adds an index on `processed_messages(created_at)` (additive; stops the per-minute full-table scan).
+   - `0009`: adds an index on `processed_messages(created_at)` (additive; stops the per-minute full-table scan). **The index already exists on production** (created 2026-12-25 07:02 UTC with `d1 execute`); the migration is `IF NOT EXISTS`, so applying it again only records it.
    - Old code keeps serving during the migration. If a statement fails, D1 rolls that migration back and later ones do not run. Stop and restore if anything looks wrong.
 2. Deploy the exact build:
    ```bash
