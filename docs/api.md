@@ -196,7 +196,7 @@ What the model receives (Cloudflare Worker):
 - the system rules;
 - the order and customer UUIDs;
 - the question, with emails and phone numbers masked;
-- trimmed tool results: status, payment status, items, totals, timestamps and ETA, the restaurant name and the rider's **first name only**.
+- trimmed tool results: status, payment status, items, totals, timestamps and ETA, the restaurant name, and only **whether** a rider is assigned and a cancel reason was recorded. No rider name, no customer id (a fixed alias), no coordinates.
 
 It never receives raw rider coordinates, internal rider or restaurant IDs, the customer's name, contact details or delivery address. The grounding check also rejects money amounts that are not in the order (`grounding_unsupported_amount`).
 
