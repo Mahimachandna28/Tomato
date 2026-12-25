@@ -258,7 +258,18 @@ export type DispatchResult =
   | { kind: 'not_ready'; status: string }
   | { kind: 'already_assigned' }
   | { kind: 'offer_pending'; offerId: string }
-  | { kind: 'no_candidates' };
+  | { kind: 'no_candidates' }
+  | { kind: 'eval_expired' };
+
+/**
+ * Evaluator orders left READY for longer than EVAL_DISPATCH_EXPIRY_HOURS (abandoned test runs)
+ * stop being re-dispatched automatically: every retry scans riders and spends the shared D1 read
+ * quota. The order itself is not changed; a rider holding a live offer can still accept it, and
+ * the evaluator can still cancel it. Real orders are never affected.
+ */
+export function evalExpiryMs(conf: { evalDispatchExpiryHours: number }): number | null {
+  return conf.evalDispatchExpiryHours > 0 ? conf.evalDispatchExpiryHours * 3_600_000 : null;
+}
 
 /** Expires PENDING offers whose deadline passed by the D1 clock. Returns the affected order ids. */
 export async function expireOverdue(ops: OpsCtx, orderId?: string): Promise<string[]> {
@@ -330,7 +341,7 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
   const order = await db
     .prepare(
       `SELECT o.status, o.assigned_rider_id, o.dispatch_attempts, o.dispatch_status, o.delivery_lat, o.delivery_lng,
-              r.lat AS pickup_lat, r.lng AS pickup_lng, r.is_eval
+              o.ready_at, r.lat AS pickup_lat, r.lng AS pickup_lng, r.is_eval
          FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = ?`,
     )
     .bind(orderId)
@@ -344,10 +355,20 @@ export async function dispatchOrder(ops: OpsCtx, orderId: string): Promise<Dispa
       pickup_lat: number;
       pickup_lng: number;
       is_eval: number;
+      ready_at: number | null;
     }>();
   if (!order) return { kind: 'order_missing' };
   if (order.status !== 'READY') return { kind: 'not_ready', status: order.status };
   if (order.assigned_rider_id) return { kind: 'already_assigned' };
+  const expiryMs = evalExpiryMs(conf);
+  if (
+    order.is_eval === 1 &&
+    expiryMs !== null &&
+    order.ready_at !== null &&
+    order.ready_at < (await dbNow(db)) - expiryMs
+  ) {
+    return { kind: 'eval_expired' };
+  }
 
   await expireOverdue(ops, orderId);
   const live = await db
@@ -1153,17 +1174,26 @@ export async function maintain(ops: OpsCtx): Promise<{
   return { riders_offline: offline.riders.length, offers_expired: expired.length, requeued: [...redo] };
 }
 
-/** READY, unassigned orders with no live offer (lost queue message, no rider earlier). */
+/**
+ * READY, unassigned orders with no live offer (lost queue message, no rider earlier).
+ * Evaluator orders past the evaluator dispatch expiry are left out; real orders never are.
+ */
 export async function stuckOrders(ops: OpsCtx, minAgeMs = 10_000, limit = 25): Promise<string[]> {
+  const expiryMs = evalExpiryMs(ops.conf);
   return (
     await ops.db
       .prepare(
         `SELECT o.id FROM orders o
           WHERE o.status = 'READY' AND o.assigned_rider_id IS NULL AND o.ready_at < ${NOW_MS} - ?
             AND NOT EXISTS (SELECT 1 FROM delivery_offers d WHERE d.order_id = o.id AND d.status = 'PENDING')
+            ${
+              expiryMs === null
+                ? ''
+                : `AND NOT (o.ready_at < ${NOW_MS} - ? AND EXISTS (SELECT 1 FROM restaurants r WHERE r.id = o.restaurant_id AND r.is_eval = 1))`
+            }
           ORDER BY o.ready_at LIMIT ?`,
       )
-      .bind(minAgeMs, limit)
+      .bind(minAgeMs, ...(expiryMs === null ? [] : [expiryMs]), limit)
       .all<{ id: string }>()
   ).results.map((r) => r.id);
 }

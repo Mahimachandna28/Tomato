@@ -168,22 +168,23 @@ reset at 00:00 UTC. Nothing is billed on the Free plan.
 
 ## Required configuration
 
-| Name                                | Kind             | Value                                                                                                              |
-| ----------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `JWT_SECRET`                        | secret           | random, at least 32 characters (`openssl rand -base64 48`)                                                         |
-| `PAYMENT_WEBHOOK_SECRET`            | secret           | `whsec_aiopen_r2_test` (the challenge's webhook secret)                                                            |
-| `EVAL_API_KEY`                      | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key`. **Do not set it where the challenge evaluator runs**: its requests carry no key |
-| `AI_API_KEY`                        | secret, optional | Anthropic or OpenAI key; also set `AI_PROVIDER` / `AI_MODEL`                                                       |
-| `EVAL_MODE`                         | var              | `"true"` enables `/api/eval/actors` (60 calls/min per IP) and the evaluator-only demo payment                     |
-| `EVAL_DAILY_ACTOR_LIMIT`            | var, optional    | evaluator actors that may be created per UTC day (default `10000`; protects the D1 write quota)                    |
-| `OFFER_TTL_SECONDS`                 | var              | `30`                                                                                                               |
-| `RIDER_OFFLINE_AFTER_SECONDS`       | var              | `60`                                                                                                               |
-| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var              | `300`                                                                                                              |
-| `PASSWORD_PBKDF2_ITERATIONS`        | var              | `20000`                                                                                                            |
-| `CORS_ORIGINS`                      | var              | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin |
-| `RAZORPAY_KEY_ID`                   | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page. Live keys (`rzp_live_…`) are always refused |
-| `RAZORPAY_KEY_SECRET`               | secret, optional | Razorpay test key secret (server-side order creation and signature verification only)                              |
-| `RAZORPAY_WEBHOOK_SECRET`           | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook`                                        |
+| Name                                | Kind             | Value                                                                                                                                      |
+| ----------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `JWT_SECRET`                        | secret           | random, at least 32 characters (`openssl rand -base64 48`)                                                                                 |
+| `PAYMENT_WEBHOOK_SECRET`            | secret           | `whsec_aiopen_r2_test` (the challenge's webhook secret)                                                                                    |
+| `EVAL_API_KEY`                      | secret, optional | if set, `/api/eval/*` requires `X-Eval-Key`. **Do not set it where the challenge evaluator runs**: its requests carry no key               |
+| `AI_API_KEY`                        | secret, optional | Anthropic or OpenAI key; also set `AI_PROVIDER` / `AI_MODEL`                                                                               |
+| `EVAL_MODE`                         | var              | `"true"` enables `/api/eval/actors` (60 calls/min per IP) and the evaluator-only demo payment                                              |
+| `EVAL_DAILY_ACTOR_LIMIT`            | var, optional    | evaluator actors that may be created per UTC day (default `10000`; protects the D1 write quota)                                            |
+| `EVAL_DISPATCH_EXPIRY_HOURS`        | var, optional    | evaluator orders READY longer than this are no longer re-dispatched automatically (default `3`, `0` = off). Real orders are never affected |
+| `OFFER_TTL_SECONDS`                 | var              | `30`                                                                                                                                       |
+| `RIDER_OFFLINE_AFTER_SECONDS`       | var              | `60`                                                                                                                                       |
+| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | var              | `300`                                                                                                                                      |
+| `PASSWORD_PBKDF2_ITERATIONS`        | var              | `20000`                                                                                                                                    |
+| `CORS_ORIGINS`                      | var              | browser origins allowed to call `/api` (comma-separated); the production origin. The web app itself is same-origin                         |
+| `RAZORPAY_KEY_ID`                   | secret, optional | Razorpay **test** key id (`rzp_test_…`); enables Checkout on the order page. Live keys (`rzp_live_…`) are always refused                   |
+| `RAZORPAY_KEY_SECRET`               | secret, optional | Razorpay test key secret (server-side order creation and signature verification only)                                                      |
+| `RAZORPAY_WEBHOOK_SECRET`           | secret, optional | secret of the Razorpay webhook pointing at `/api/payments/razorpay/webhook`                                                                |
 
 ### Evaluator isolation
 

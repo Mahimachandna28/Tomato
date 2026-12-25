@@ -20,6 +20,7 @@ export interface Env {
   JWT_SECRET?: string;
   PAYMENT_WEBHOOK_SECRET?: string;
   EVAL_API_KEY?: string;
+  EVAL_DISPATCH_EXPIRY_HOURS?: string;
   AI_API_KEY?: string;
   /** Google sign-in (optional; enabled when both values are set). */
   GOOGLE_CLIENT_ID?: string;
@@ -58,6 +59,12 @@ export function loadConfig(env: Env) {
     evalTokenTtlSeconds: num(env.EVAL_TOKEN_TTL_SECONDS, 12 * 3600),
     /** Max evaluator actors created per UTC day (protects the D1 write quota). */
     evalDailyActorLimit: Math.max(0, num(env.EVAL_DAILY_ACTOR_LIMIT, 10_000)),
+    /**
+     * Evaluator orders READY and unassigned for longer than this stop being re-dispatched
+     * automatically (cron recovery, expiry and rejection retries). Real orders are never
+     * affected. 0 turns the cutoff off.
+     */
+    evalDispatchExpiryHours: Math.max(0, num(env.EVAL_DISPATCH_EXPIRY_HOURS, 3)),
 
     offerTtlSeconds: num(env.OFFER_TTL_SECONDS, 30),
     dispatchRadiusKm: num(env.DISPATCH_RADIUS_KM, 5),

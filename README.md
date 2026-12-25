@@ -6,29 +6,33 @@ A backend for food delivery dispatch and real-time order tracking. Customers pla
 
 The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/), not the Node/Express service described further down.
 
-| | URL |
-| --- | --- |
-| Production | https://tomato-live.mahimachandna28.workers.dev |
-| Staging | https://tomato-live-staging.mahimachandna28.workers.dev |
+|                    | URL                                                       |
+| ------------------ | --------------------------------------------------------- |
+| Production         | https://tomato-live.mahimachandna28.workers.dev           |
+| Staging            | https://tomato-live-staging.mahimachandna28.workers.dev   |
 | API docs (OpenAPI) | `/docs` on either host (`/openapi.json` for the raw spec) |
 
 **How production is built:**
+
 - **Cloudflare Workers.** One Worker (Hono, TypeScript) serves the API, the SSE streams and the TOMATO web app from the same origin.
 - **D1 (SQLite)** is the database: users, orders, payments, offers, assignments, events and the catalogue. Schema changes are numbered migrations in `cloudflare/migrations`.
 - **Durable Objects.** A `DispatchCoordinator` provides keyed locks (one per order, one per rider). Offer accept, reject and expiry and order transitions are therefore serialised, and the exact 30-second offer expiry is a Durable Object alarm.
-- **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider. If the queue refuses messages (for example its free-tier daily limit), the Durable Object dispatches directly under the same lock.
+- **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider. If the queue refuses messages (for example its free-tier daily limit), the Durable Object dispatches directly under the same lock. Evaluator orders left READY for more than `EVAL_DISPATCH_EXPIRY_HOURS` (default 3) stop being re-dispatched automatically, so abandoned test runs cannot drain the D1 quota; real orders keep every retry.
 - **Rate limiting** uses Workers rate-limit bindings; evaluator actor creation uses an exact per-IP counter in D1. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
 
 **Locations.** The Worker does not use Redis.
+
 - Rider positions are stored in D1. Nearby riders and restaurants are found with an indexed **bounding-box query** (latitude/longitude ranges) followed by exact **Haversine** distances.
 - **Redis GEO** is used only by the separate Node backend.
 
 **Tracking:**
+
 - `GET /api/orders/:id/track` is a **Server-Sent Events** stream of status changes, live rider positions and recalculated ETAs.
 - Each response is bounded to **25 seconds** and ends with `retry: 1000`. The browser reconnects immediately with **`Last-Event-ID`** and receives exactly the events it missed.
 - Riders who stop reporting for 60 seconds are treated as offline.
 
 **AI support.** `POST /api/support/ask` uses an LLM selected by `AI_PROVIDER`: Google Gemini (Flash, free API tier) on staging, with Anthropic and OpenAI-compatible providers also supported.
+
 - The model may only answer from the backend's own tools: order status, rider location, timeline and delay classification, scoped to the caller's order.
 - A grounding validator rejects unsupported statuses, identifiers, coordinates and money amounts.
 - The model gets trimmed tool results: no raw rider coordinates, no internal IDs, the rider's first name only, and the question with contact details masked.
@@ -154,16 +158,16 @@ Both processes shut down gracefully on SIGTERM/SIGINT. The API sends `event: shu
 
 ## Web app
 
-**TOMATO** (*Good food. Delivered fresh.*) is the food delivery app on top of this backend: storefront, restaurant pages with customisable dishes, cart, server-verified checkout, Razorpay test-mode payments, live order tracking, and dashboards for customers, riders, restaurant partners and admins. It is Preact + TypeScript in `web/src`, bundled by esbuild (`node web/build-app.mjs`; the Cloudflare build and the Node test setup run it automatically).
+**TOMATO** (_Good food. Delivered fresh._) is the food delivery app on top of this backend: storefront, restaurant pages with customisable dishes, cart, server-verified checkout, Razorpay test-mode payments, live order tracking, and dashboards for customers, riders, restaurant partners and admins. It is Preact + TypeScript in `web/src`, bundled by esbuild (`node web/build-app.mjs`; the Cloudflare build and the Node test setup run it automatically).
 
 Live: **https://tomato-live.mahimachandna28.workers.dev**. Demo logins use the password `Password123!`: `customer1@tomato.local`, `restaurant1@tomato.local` … `restaurant12@tomato.local`, and `rider1@tomato.local`.
 
-| Role | Pages |
-|---|---|
-| Customer | `/`, `/search`, `/restaurant/:slug`, `/cart`, `/checkout`, `/orders`, `/orders/:id` (live map, ETA, timeline, payment, cancel, reorder, support), `/account` |
-| Rider | `/rider`: online/offline, offers, active deliveries, location sharing, history |
-| Restaurant | `/partner`: incoming orders, accept/reject, mark ready, menu management, insights |
-| Admin | `/admin`: revenue, orders, payments, customers, riders, restaurants, delivery stats |
+| Role       | Pages                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Customer   | `/`, `/search`, `/restaurant/:slug`, `/cart`, `/checkout`, `/orders`, `/orders/:id` (live map, ETA, timeline, payment, cancel, reorder, support), `/account` |
+| Rider      | `/rider`: online/offline, offers, active deliveries, location sharing, history                                                                               |
+| Restaurant | `/partner`: incoming orders, accept/reject, mark ready, menu management, insights                                                                            |
+| Admin      | `/admin`: revenue, orders, payments, customers, riders, restaurants, delivery stats                                                                          |
 
 The storefront (catalogue, checkout, Razorpay, partner and admin endpoints) is served by the **Cloudflare** backend. The Node/Express backend serves the same bundle and keeps its original API. Restaurants, menus and prices are labelled demo data. Pages, pricing rules, payment flow, Razorpay setup and test results are in **[docs/tomato-storefront.md](docs/tomato-storefront.md)**.
 
@@ -187,19 +191,19 @@ TOMATO_API_URL=https://<your-api>.onrender.com node web/build.mjs   # → web/di
 
 Every variable is listed and commented in [.env.example](.env.example). The important ones:
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL`, `REDIS_URL` | local | PostgreSQL and Redis connections |
-| `JWT_SECRET` | — | HS256 signing key (≥ 32 chars; required) |
-| `PAYMENT_WEBHOOK_SECRET` | `whsec_aiopen_r2_test` | HMAC secret for `X-Signature` on `/api/payments/webhook` |
-| `EVAL_MODE` | `false` | Enables `POST /api/eval/actors`; returns 404 when off |
-| `EVAL_API_KEY` | empty | Optional extra guard for eval routes (`X-Eval-Key`). Leave empty where the challenge evaluator runs: it sends no key |
-| `OFFER_TTL_SECONDS` | `30` | Offer lifetime (database clock) |
-| `RIDER_OFFLINE_AFTER_SECONDS` | `60` | Riders without a ping for this long are offline |
-| `BATCHING_ENABLED`, `SURGE_ENABLED` | `true` | Bonus dispatch features |
-| `RATE_LIMIT_ENABLED` | `true` | Redis sliding-window rate limits |
-| `AI_PROVIDER` | `none` | `none`, `anthropic` or `openai` (any OpenAI-compatible endpoint via `AI_BASE_URL`) |
-| `AI_API_KEY`, `AI_MODEL` | empty | Provider credentials and model (Anthropic default: `claude-opus-5-5`) |
+| Variable                            | Default                | Purpose                                                                                                              |
+| ----------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`         | local                  | PostgreSQL and Redis connections                                                                                     |
+| `JWT_SECRET`                        | —                      | HS256 signing key (≥ 32 chars; required)                                                                             |
+| `PAYMENT_WEBHOOK_SECRET`            | `whsec_aiopen_r2_test` | HMAC secret for `X-Signature` on `/api/payments/webhook`                                                             |
+| `EVAL_MODE`                         | `false`                | Enables `POST /api/eval/actors`; returns 404 when off                                                                |
+| `EVAL_API_KEY`                      | empty                  | Optional extra guard for eval routes (`X-Eval-Key`). Leave empty where the challenge evaluator runs: it sends no key |
+| `OFFER_TTL_SECONDS`                 | `30`                   | Offer lifetime (database clock)                                                                                      |
+| `RIDER_OFFLINE_AFTER_SECONDS`       | `60`                   | Riders without a ping for this long are offline                                                                      |
+| `BATCHING_ENABLED`, `SURGE_ENABLED` | `true`                 | Bonus dispatch features                                                                                              |
+| `RATE_LIMIT_ENABLED`                | `true`                 | Redis sliding-window rate limits                                                                                     |
+| `AI_PROVIDER`                       | `none`                 | `none`, `anthropic` or `openai` (any OpenAI-compatible endpoint via `AI_BASE_URL`)                                   |
+| `AI_API_KEY`, `AI_MODEL`            | empty                  | Provider credentials and model (Anthropic default: `claude-opus-5-5`)                                                |
 
 When `AI_PROVIDER=none`, or the provider fails, refuses, or states a fact that no tool returned, `/api/support/ask` answers from a deterministic template built only from database data.
 
@@ -282,22 +286,22 @@ All endpoints are under `/api`. Every error has the same shape:
 { "success": false, "error": { "code": "OFFER_EXPIRED", "message": "Offer has expired" } }
 ```
 
-| Endpoint | Who | Notes |
-|---|---|---|
-| `POST /api/auth/register`, `POST /api/auth/login` | public | JWT access tokens |
-| `POST /api/orders` | customer | requires `Idempotency-Key` |
-| `GET /api/orders/:id` | owner customer, its restaurant, assigned rider, admin | includes `id`, `status`, `total` |
-| `POST /api/orders/:id/status` | restaurant / rider / customer / admin | state machine + role rules |
-| `GET /api/orders/:id/track` | owner customer / admin | SSE; supports `Last-Event-ID` |
-| `POST /api/riders/:id/location` | the rider | Redis GEO; offline after 60 s |
-| `GET /api/riders/:id/offers` | the rider | `{"offers":[{"offer_id","order_id"}]}` |
-| `POST /api/riders/:id/offers/:offerId/accept` / `reject` | the rider | row-locked, capacity-checked |
-| `POST /api/payments/webhook` | payment provider | `X-Signature: t=…,v1=…`, idempotent by event id |
-| `POST /api/support/ask` | customer / admin | grounded AI with backend tools |
-| `GET /api/support/delays` | admin | stored delay classifications |
-| `GET /api/restaurants` | any signed-in user | restaurant directory |
-| `POST /api/eval/actors` | eval harness | only when `EVAL_MODE=true` |
-| `POST /api/eval/payments/:orderId/succeed` | customer (own order) / admin | demo payment; only when `EVAL_MODE=true`. On Cloudflare: evaluator customers' own orders and admins only |
+| Endpoint                                                 | Who                                                   | Notes                                                                                                    |
+| -------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST /api/auth/register`, `POST /api/auth/login`        | public                                                | JWT access tokens                                                                                        |
+| `POST /api/orders`                                       | customer                                              | requires `Idempotency-Key`                                                                               |
+| `GET /api/orders/:id`                                    | owner customer, its restaurant, assigned rider, admin | includes `id`, `status`, `total`                                                                         |
+| `POST /api/orders/:id/status`                            | restaurant / rider / customer / admin                 | state machine + role rules                                                                               |
+| `GET /api/orders/:id/track`                              | owner customer / admin                                | SSE; supports `Last-Event-ID`                                                                            |
+| `POST /api/riders/:id/location`                          | the rider                                             | Redis GEO; offline after 60 s                                                                            |
+| `GET /api/riders/:id/offers`                             | the rider                                             | `{"offers":[{"offer_id","order_id"}]}`                                                                   |
+| `POST /api/riders/:id/offers/:offerId/accept` / `reject` | the rider                                             | row-locked, capacity-checked                                                                             |
+| `POST /api/payments/webhook`                             | payment provider                                      | `X-Signature: t=…,v1=…`, idempotent by event id                                                          |
+| `POST /api/support/ask`                                  | customer / admin                                      | grounded AI with backend tools                                                                           |
+| `GET /api/support/delays`                                | admin                                                 | stored delay classifications                                                                             |
+| `GET /api/restaurants`                                   | any signed-in user                                    | restaurant directory                                                                                     |
+| `POST /api/eval/actors`                                  | eval harness                                          | only when `EVAL_MODE=true`                                                                               |
+| `POST /api/eval/payments/:orderId/succeed`               | customer (own order) / admin                          | demo payment; only when `EVAL_MODE=true`. On Cloudflare: evaluator customers' own orders and admins only |
 
 Full reference: [docs/api.md](docs/api.md), and the interactive version at `/docs`.
 
