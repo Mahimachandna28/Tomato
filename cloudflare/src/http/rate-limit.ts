@@ -17,6 +17,11 @@ type KeyStrategy = 'ip' | 'user' | 'param:id';
 export const POLICIES = {
   auth: { binding: 'RL_AUTH', name: 'auth', limit: 20, key: 'ip' },
   orderCreate: { binding: 'RL_ORDER_CREATE', name: 'order_create', limit: 60, key: 'user' },
+  // Evaluator customers only (POST /api/orders): load tests place hundreds of orders a minute
+  // from a few customers. Separate counters, so evaluator traffic never uses real users'
+  // budgets; the per-IP cap bounds the total even if many evaluator customers are created.
+  evalOrderCreate: { binding: 'RL_ORDER_CREATE_EVAL', name: 'eval_order_create', limit: 600, key: 'user' },
+  evalOrderCreateIp: { binding: 'RL_ORDER_CREATE_EVAL_IP', name: 'eval_order_create_ip', limit: 1200, key: 'ip' },
   location: { binding: 'RL_LOCATION', name: 'location', limit: 120, key: 'param:id' },
   support: { binding: 'RL_SUPPORT', name: 'support', limit: 20, key: 'user' },
   webhook: { binding: 'RL_WEBHOOK', name: 'webhook', limit: 6000, key: 'ip' },
@@ -92,5 +97,32 @@ export function rateLimit(policy: (typeof POLICIES)[keyof typeof POLICIES]): Mid
       });
     }
     return next();
+  };
+}
+
+/**
+ * POST /api/orders. Real customers keep `orderCreate` (60 a minute per user). Evaluator
+ * customers (customers.is_eval = 1, created by POST /api/eval/actors) use their own,
+ * higher limits: 600 a minute per customer and 1,200 a minute per client IP, both enforced.
+ * Runs after authenticate and authorize('customer'); one primary-key read for the realm.
+ */
+export function orderCreateRateLimit(): MiddlewareHandler<AppEnv> {
+  const real = rateLimit(POLICIES.orderCreate);
+  const evalUser = rateLimit(POLICIES.evalOrderCreate);
+  const evalIp = rateLimit(POLICIES.evalOrderCreateIp);
+  return async (c, next) => {
+    const auth = c.var.auth;
+    const isEval =
+      auth?.role === 'customer' && auth.actorId
+        ? (
+            await c.env.DB.prepare('SELECT is_eval FROM customers WHERE id = ?')
+              .bind(auth.actorId)
+              .first<{ is_eval: number }>()
+          )?.is_eval === 1
+        : false;
+    if (!isEval) return real(c, next);
+    return evalIp(c, async () => {
+      await evalUser(c, next);
+    });
   };
 }

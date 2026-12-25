@@ -23,7 +23,7 @@ Interactive documentation: **`/docs`** (Swagger UI); machine-readable spec: **`/
 | `POST /api/auth/register` | public | register customer/restaurant/rider → `{token, user}` |
 | `POST /api/auth/login` | public | `{email, password}` → `{token, token_type, expires_in, user}` |
 | `GET /api/auth/me` | any | current user |
-| `POST /api/orders` | customer | create order (requires `Idempotency-Key`) |
+| `POST /api/orders` | customer | create order (optional `Idempotency-Key`) |
 | `GET /api/orders` | any | orders visible to caller (`?status=&limit=`) |
 | `GET /api/orders/:id` | owner/restaurant/rider/admin | order JSON (`id`, `status`, `total`, …) |
 | `POST /api/orders/:id/status` | per state machine | `{status, reason?}` |
@@ -59,14 +59,15 @@ Content-Type: application/json
 
 `201` → the order JSON. Either `items` (priced) or `total` must be given; if both, they must agree. `delivery` defaults to the customer's saved location. Common aliases (`restaurantId`, `price`, `qty`, top-level `lat/lng`, …) are accepted.
 
-Idempotency (scope: customer + key):
+Idempotency (scope: customer + key). The `Idempotency-Key` header is optional:
 
 | Situation | Result |
 |---|---|
 | first request | `201`, order created |
 | same key, same body (retry, or concurrent duplicate) | `201`, **same** order, header `Idempotent-Replayed: true` |
 | same key, different body | `422 IDEMPOTENCY_KEY_REUSED` |
-| missing key | `400 IDEMPOTENCY_KEY_REQUIRED` |
+| no key (header absent or blank) | `201`, a new order every time (no de-duplication) |
+| invalid key (over 255 characters or non-printable) | `400 IDEMPOTENCY_KEY_INVALID` |
 
 ### Order JSON
 
@@ -231,13 +232,14 @@ Redis sliding window per minute (headers `RateLimit-Limit`, `RateLimit-Remaining
 | general `/api/*` | IP | 1200 |
 | login/register | IP | 20 |
 | order creation | customer | 60 |
+| order creation, evaluator customers (Worker only) | customer / IP | 600 / 1200 |
 | GPS pings | rider | 120 |
 | support | user | 20 |
 | payment webhook | IP | 6000 |
 
 Disable with `RATE_LIMIT_ENABLED=false`.
 
-Cloudflare Worker: the same policies use Workers rate-limit bindings (fixed 60 s windows), except `POST /api/eval/actors`. That endpoint is limited to exactly 60 calls per minute per IP with an atomic D1 counter. The 429 body (`RATE_LIMITED`, `details.policy`, `details.limit`) and `Retry-After: 60` are the same.
+Cloudflare Worker: the same policies use Workers rate-limit bindings (fixed 60 s windows), except `POST /api/eval/actors`. That endpoint is limited to exactly 60 calls per minute per IP with an atomic D1 counter. `POST /api/orders` from evaluator customers (created by `POST /api/eval/actors`) uses separate counters: 600 a minute per customer and 1,200 a minute per IP, so load tests are not cut off at 60 while real customers keep their 60-a-minute limit. The 429 body (`RATE_LIMITED`, `details.policy`, `details.limit`) and `Retry-After: 60` are the same.
 
 ## Error codes
 

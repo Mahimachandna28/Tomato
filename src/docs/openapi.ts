@@ -320,17 +320,22 @@ export const openApiSpec = {
       post: {
         tags: ['Orders'],
         security: bearer,
-        summary: 'Place an order (customer). Idempotent per Idempotency-Key.',
+        summary: 'Place an order (customer). Idempotent when an Idempotency-Key is sent.',
         description:
-          'The same key with the same body replays the original order (201, `Idempotent-Replayed: true`); ' +
-          'the same key with a different body is rejected (422 IDEMPOTENCY_KEY_REUSED). Concurrent duplicates create one order.',
+          'Idempotency-Key is optional. With a key, the same key and body replays the original order (201, `Idempotent-Replayed: true`); ' +
+          'the same key with a different body is rejected (422 IDEMPOTENCY_KEY_REUSED), and concurrent duplicates create one order. ' +
+          'Without a key, every request creates a new order.',
         parameters: [
-          { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 255 } },
+          { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', maxLength: 255 } },
         ],
         requestBody: { required: true, content: json(ref('CreateOrder')) },
         responses: {
           201: { description: 'Created (or replayed)', content: json(ref('Order')) },
-          400: err('Validation error or missing key', 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key header is required'),
+          400: err(
+            'Validation error or invalid key',
+            'IDEMPOTENCY_KEY_INVALID',
+            'Idempotency-Key must be 1-255 visible ASCII characters',
+          ),
           401: E[401],
           403: E[403],
           404: err('Restaurant not found', 'RESTAURANT_NOT_FOUND', 'Restaurant not found'),

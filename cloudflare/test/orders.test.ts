@@ -18,13 +18,13 @@ describe('orders: create, idempotency, lifecycle', () => {
     expect(ev.results.map((e) => e.type)).toContain('order.placed');
   });
 
-  it('requires an Idempotency-Key and replays the same response for the same key', async () => {
+  it('accepts a request without an Idempotency-Key and replays the same response for the same key', async () => {
     const a = await actors({ riders: 0, restaurants: 1, customers: 1 });
     const token = a.customers[0]!.token;
     const body = { restaurant_id: a.restaurants[0]!.id, items: [{ name: 'Dosa', unit_price: 120, quantity: 1 }] };
-    const missing = await call('POST', '/api/orders', { token, body });
-    expect(missing.status).toBe(400);
-    expect(missing.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const keyless = await call('POST', '/api/orders', { token, body });
+    expect(keyless.status).toBe(201);
+    expect(keyless.headers.get('Idempotent-Replayed')).toBeNull();
 
     const key = `idem-${crypto.randomUUID()}`;
     const first = await call('POST', '/api/orders', { token, body, headers: { 'Idempotency-Key': key } });

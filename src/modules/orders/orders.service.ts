@@ -96,12 +96,13 @@ export const ordersService = {
    * Idempotent order creation. The idempotency record is inserted in the same
    * transaction as the order; the UNIQUE (customer_id, key) index makes a
    * concurrent duplicate block on the first insert and then fail, rolling back
-   * its own order. The loser then returns the winner's order.
+   * its own order. The loser then returns the winner's order. With no key
+   * (null) every request creates a new order.
    */
   async create(
     ctx: AuthContext,
     input: CreateOrderInput,
-    idempotencyKey: string,
+    idempotencyKey: string | null,
   ): Promise<{ order: OrderJson; replayed: boolean; statusCode: number }> {
     if (ctx.role !== 'customer' || !ctx.actorId)
       throw AppError.forbidden('Only customers can place orders', 'FORBIDDEN_ROLE');
@@ -109,6 +110,7 @@ export const ordersService = {
     const fingerprint = requestFingerprint(input);
 
     const replay = async () => {
+      if (idempotencyKey === null) return null;
       const hit = await findIdempotentOrder(customerId, idempotencyKey, fingerprint);
       if (!hit) return null;
       const existing = await ordersRepository.findById(hit.orderId);
@@ -164,9 +166,11 @@ export const ordersService = {
             payload: { total: priced.total },
           }),
         );
-        await tx.idempotencyRecord.create({
-          data: { customerId, key: idempotencyKey, requestHash: fingerprint, orderId: order.id, responseCode: 201 },
-        });
+        if (idempotencyKey !== null) {
+          await tx.idempotencyRecord.create({
+            data: { customerId, key: idempotencyKey, requestHash: fingerprint, orderId: order.id, responseCode: 201 },
+          });
+        }
         return order.id;
       });
     } catch (err) {

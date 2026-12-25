@@ -19,6 +19,15 @@ export function readIdempotencyKey(raw: string | undefined): string {
   return key;
 }
 
+/**
+ * POST /api/orders: the key is optional. Absent (or blank) means a plain create
+ * with no de-duplication; a present key must be valid and gets full idempotency.
+ */
+export function readOptionalIdempotencyKey(raw: string | undefined): string | null {
+  if (raw === undefined || raw.trim() === '') return null;
+  return readIdempotencyKey(raw);
+}
+
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === 'object') {
@@ -101,14 +110,15 @@ export const ordersService = {
    * Idempotent creation. Order, items, payment, history and the idempotency
    * record are ONE D1 batch (a transaction). The UNIQUE (customer_id, key)
    * index makes a concurrent duplicate's batch fail and roll back entirely;
-   * the loser then returns the winner's order.
+   * the loser then returns the winner's order. With `key` null (no
+   * Idempotency-Key header) every request creates a new order.
    */
   async create(
     db: D1Database,
     conf: Config,
     ctx: AuthContext,
     input: CreateOrderInput,
-    key: string,
+    key: string | null,
     /**
      * Internal use by the storefront checkout (src/catalog/checkout.ts): server-side
      * pricing that may include a discount (total below the sum of lines) and extra
@@ -125,6 +135,7 @@ export const ordersService = {
     const fingerprint = await requestFingerprint(input);
 
     const replay = async () => {
+      if (key === null) return null;
       const hit = await findIdempotent(db, customerId, key, fingerprint);
       if (!hit) return null;
       const order = await loadPresented(db, hit.order_id);
@@ -198,11 +209,15 @@ export const ordersService = {
         payload: { total: priced.total },
         at: now,
       }),
-      db
-        .prepare(
-          'INSERT INTO idempotency_records (id, customer_id, key, request_hash, order_id, response_code, created_at) VALUES (?, ?, ?, ?, ?, 201, ?)',
-        )
-        .bind(uuid(), customerId, key, fingerprint, orderId, now),
+      ...(key === null
+        ? []
+        : [
+            db
+              .prepare(
+                'INSERT INTO idempotency_records (id, customer_id, key, request_hash, order_id, response_code, created_at) VALUES (?, ?, ?, ?, ?, 201, ?)',
+              )
+              .bind(uuid(), customerId, key, fingerprint, orderId, now),
+          ]),
       ...(internal ? internal.extraStmts(orderId, now) : []),
     ];
     try {

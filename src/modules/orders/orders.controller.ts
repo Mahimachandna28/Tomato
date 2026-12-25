@@ -4,7 +4,7 @@ import { parse } from '../../middleware/validate';
 import { uuidParam } from '../../common/validators/common';
 import { CreateOrderSchema, ListOrdersQuery, UpdateStatusSchema, normalizeCreateOrderBody } from './orders.schemas';
 import { ordersService } from './orders.service';
-import { readIdempotencyKey } from './idempotency';
+import { readOptionalIdempotencyKey } from './idempotency';
 import { trackingService } from '../tracking/tracking.service';
 
 const orderIdParam = uuidParam('order id');
@@ -12,7 +12,7 @@ const orderIdParam = uuidParam('order id');
 export const ordersController = {
   async create(req: Request, res: Response) {
     const ctx = requireAuth(req);
-    const key = readIdempotencyKey(req);
+    const key = readOptionalIdempotencyKey(req);
     const input = parse(CreateOrderSchema, normalizeCreateOrderBody(req.body));
     const { order, replayed, statusCode } = await ordersService.create(ctx, input, key);
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');

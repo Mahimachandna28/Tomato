@@ -18,7 +18,7 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 - **D1 (SQLite)** is the database: users, orders, payments, offers, assignments, events and the catalogue. Schema changes are numbered migrations in `cloudflare/migrations`.
 - **Durable Objects.** A `DispatchCoordinator` provides keyed locks (one per order, one per rider). Offer accept, reject and expiry and order transitions are therefore serialised, and the exact 30-second offer expiry is a Durable Object alarm.
 - **Cloudflare Queues** run asynchronous dispatch when an order becomes READY: retries with backoff, then a dead-letter queue. A one-minute cron sweeps expired offers, offline riders and READY orders still without a rider. If the queue refuses messages (for example its free-tier daily limit), the Durable Object dispatches directly under the same lock. Evaluator orders left READY for more than `EVAL_DISPATCH_EXPIRY_HOURS` (default 3) stop being re-dispatched automatically, so abandoned test runs cannot drain the D1 quota; real orders keep every retry.
-- **Rate limiting** uses Workers rate-limit bindings; evaluator actor creation uses an exact per-IP counter in D1. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
+- **Rate limiting** uses Workers rate-limit bindings; evaluator actor creation uses an exact per-IP counter in D1, and evaluator customers have their own, higher order-creation limits. **Secrets** (JWT, webhook, Razorpay test keys, Google OAuth, AI key) are Worker secrets, never committed.
 
 **Locations.** The Worker does not use Redis.
 
@@ -289,7 +289,7 @@ All endpoints are under `/api`. Every error has the same shape:
 | Endpoint                                                 | Who                                                   | Notes                                                                                                    |
 | -------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `POST /api/auth/register`, `POST /api/auth/login`        | public                                                | JWT access tokens                                                                                        |
-| `POST /api/orders`                                       | customer                                              | requires `Idempotency-Key`                                                                               |
+| `POST /api/orders`                                       | customer                                              | optional `Idempotency-Key` (idempotent when sent)                                                         |
 | `GET /api/orders/:id`                                    | owner customer, its restaurant, assigned rider, admin | includes `id`, `status`, `total`                                                                         |
 | `POST /api/orders/:id/status`                            | restaurant / rider / customer / admin                 | state machine + role rules                                                                               |
 | `GET /api/orders/:id/track`                              | owner customer / admin                                | SSE; supports `Last-Event-ID`                                                                            |

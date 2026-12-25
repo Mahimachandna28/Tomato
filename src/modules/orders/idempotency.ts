@@ -17,6 +17,16 @@ export function readIdempotencyKey(req: Request): string {
   return key;
 }
 
+/**
+ * POST /api/orders: the key is optional. Absent (or blank) means a plain create
+ * with no de-duplication; a present key must be valid and gets full idempotency.
+ */
+export function readOptionalIdempotencyKey(req: Request): string | null {
+  const raw = req.header('Idempotency-Key');
+  if (raw === undefined || raw.trim() === '') return null;
+  return readIdempotencyKey(req);
+}
+
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === 'object') {

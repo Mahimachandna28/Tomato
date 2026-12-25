@@ -19,7 +19,7 @@ import { DOCS_CSP, DOCS_HTML, spec } from '../docs/docs';
 import { actorRealm } from '../eval/realm';
 import { createEvalActors, simulatePaymentSucceeded } from '../eval/service';
 import { log } from '../lib/log';
-import { ordersService, readIdempotencyKey } from '../orders/service';
+import { ordersService, readOptionalIdempotencyKey } from '../orders/service';
 import { verifySignature } from '../payments/signature';
 import { ridersService } from '../riders/service';
 import { askSupport, delayReport } from '../support/service';
@@ -39,7 +39,7 @@ import { AppError, errorBody, parse, unwrap } from './errors';
 import { serveStatic } from './static';
 import { registerOAuth } from './oauth-routes';
 import { registerStorefront } from './storefront';
-import { POLICIES, rateLimit, strictRateLimit } from './rate-limit';
+import { orderCreateRateLimit, POLICIES, rateLimit, strictRateLimit } from './rate-limit';
 
 const orderId = uuidParam('order id');
 const riderId = uuidParam('rider id');
@@ -162,8 +162,8 @@ export function createApp() {
   app.get('/api/auth/me', authenticate, async (c) => c.json({ user: await authService.me(c.env.DB, c.get('auth')) }));
 
   // -------------------------------------------------------------------- orders
-  app.post('/api/orders', authenticate, authorize('customer'), rateLimit(POLICIES.orderCreate), async (c) => {
-    const key = readIdempotencyKey(c.req.header('Idempotency-Key'));
+  app.post('/api/orders', authenticate, authorize('customer'), orderCreateRateLimit(), async (c) => {
+    const key = readOptionalIdempotencyKey(c.req.header('Idempotency-Key'));
     const input = parse(CreateOrderSchema, normalizeCreateOrderBody(await jsonBody(c)));
     const { order, replayed, statusCode } = await ordersService.create(c.env.DB, cfg(c), c.get('auth'), input, key);
     if (replayed) c.header('Idempotent-Replayed', 'true');

@@ -11,18 +11,51 @@ const app = createApp();
 describe('idempotent order creation', () => {
   beforeEach(resetState);
 
-  it('requires the Idempotency-Key header', async () => {
+  it('creates a new order on every request when no Idempotency-Key is sent', async () => {
+    const c = await createCustomer();
+    const r = await createRestaurant();
+    const send = () =>
+      request(app)
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${c.token}`)
+        .send({ restaurant_id: r.id, total: 500 });
+    const first = await send();
+    const second = await send();
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(first.headers['idempotent-replayed']).toBeUndefined();
+    expect(second.body.id).not.toBe(first.body.id);
+    expect(await prisma.order.count()).toBe(2);
+    expect(await prisma.idempotencyRecord.count()).toBe(0);
+  });
+
+  it('concurrent keyless requests each create their own order', async () => {
+    const c = await createCustomer();
+    const r = await createRestaurant();
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        request(app)
+          .post('/api/orders')
+          .set('Authorization', `Bearer ${c.token}`)
+          .send({ restaurant_id: r.id, total: 500 }),
+      ),
+    );
+    expect(results.map((x) => x.status)).toEqual(Array(6).fill(201));
+    expect(new Set(results.map((x) => x.body.id)).size).toBe(6);
+    expect(await prisma.order.count()).toBe(6);
+  });
+
+  it('rejects a present but invalid key', async () => {
     const c = await createCustomer();
     const r = await createRestaurant();
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${c.token}`)
+      .set('Idempotency-Key', 'k'.repeat(256))
       .send({ restaurant_id: r.id, total: 500 });
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({
-      success: false,
-      error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: expect.any(String) },
-    });
+    expect(res.body.error.code).toBe('IDEMPOTENCY_KEY_INVALID');
+    expect(await prisma.order.count()).toBe(0);
   });
 
   it('returns the original order for a repeated key instead of creating a new one', async () => {
