@@ -25,13 +25,19 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 - Rider positions are stored in D1. Nearby riders and restaurants are found with an indexed **bounding-box query** (latitude/longitude ranges) followed by exact **Haversine** distances.
 - **Redis GEO** is used only by the separate Node backend.
 
+**Dispatch features:**
+
+- **Batching:** a rider carrying one order can take a second one whose pickup is within 0.5 km and whose drop adds at most 3 km of detour.
+- **Surge:** when demand per available rider reaches 1.5, ranking leans harder toward batching and less on rider load, so food keeps moving. Evaluator and real orders count separately.
+- **Rate limiting:** exact D1 counters for order creation (60 a minute per real customer; 600 per evaluator customer and 1,200 per IP) and evaluator actors; Workers rate-limit bindings elsewhere. A 429 carries `Retry-After`.
+
 **Tracking:**
 
-- `GET /api/orders/:id/track` is a **Server-Sent Events** stream of status changes, live rider positions and recalculated ETAs.
+- `GET /api/orders/:id/track` is a **Server-Sent Events** stream of status changes, live rider positions and recalculated ETAs. Event names: `snapshot`, `status`, `payment`, `dispatch`, `rider_assigned`, `location`, `eta`, `delivered`, `end` and `reconnect`.
 - Each response is bounded to **25 seconds** and ends with `retry: 1000`. The browser reconnects immediately with **`Last-Event-ID`** and receives exactly the events it missed.
 - Riders who stop reporting for 60 seconds are treated as offline.
 
-**AI support.** `POST /api/support/ask` uses an LLM selected by `AI_PROVIDER`: Google Gemini (Flash, free API tier) on staging, with Anthropic and OpenAI-compatible providers also supported.
+**AI support.** `POST /api/support/ask` uses an LLM selected by `AI_PROVIDER`: Google Gemini (`gemini-3.5-flash-lite`, free API tier) on production and staging, with Anthropic and OpenAI-compatible providers also supported.
 
 - The model may only answer from the backend's own tools: order status, rider location, timeline and delay classification, scoped to the caller's order.
 - A grounding validator rejects unsupported statuses, identifiers, coordinates and money amounts.
@@ -39,7 +45,50 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 - Free-tier protection: a shared per-minute and per-day model-call budget, and a cooldown after any 429, so quota errors turn into instant deterministic answers.
 - If the provider is not configured, slow or failing, a deterministic answer is built from the same data.
 
-Deployment, migrations and rollback: [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+Diagram, data model and trade-offs: [ARCHITECTURE.md](ARCHITECTURE.md). Deployment, migrations and rollback: [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).
+
+## Feature status
+
+Status of the live Cloudflare deployment on 25 December 2026. **Verified** means it was exercised on the production URL; tests means the Worker test suite (246 tests) or the Node suite (195 tests).
+
+| Feature                                                              | Status                                                                        | Evidence                                                                      |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Sign-up, login, JWT, roles, ownership (401/403)                      | ✅ Verified                                                                   | Production audit; tests                                                       |
+| Google sign-in                                                       | ✅ Verified                                                                   | Signed in on production                                                       |
+| Orders, state machine, cancellation rules                            | ✅ Verified                                                                   | Production: illegal transitions refused, unpaid accept `409 PAYMENT_REQUIRED` |
+| Optional `Idempotency-Key` on order creation                         | ✅ Verified                                                                   | Production replay returns the same order with `Idempotent-Replayed: true`     |
+| Signed payment webhook, replay `409 DUPLICATE_EVENT`                 | ✅ Signatures verified on production; replay verified on staging and in tests | Production replay needs the webhook secret, so it was not run there           |
+| Dispatch: nearest rider, 30 s offers, capacity, no double assignment | ✅ Verified                                                                   | Production run: 3 orders, 2 riders, all delivered, invariants 0               |
+| Queue fallback (direct dispatch when Queues refuses)                 | ✅ Verified                                                                   | Production logs after the free-tier Queues limit was reached                  |
+| Batching and surge                                                   | ✅ Tests and staging                                                          | Not exercised under load on production                                        |
+| Live tracking (SSE, `Last-Event-ID` replay)                          | ✅ Verified                                                                   | Production stream: all event types, replay of missed events                   |
+| Rate limits (exact order-creation counters)                          | ✅ Staging and tests                                                          | Staging: request 61 gets 429; not probed on production (no real test account) |
+| AI support (Gemini, grounded, privacy-safe, fallback)                | ✅ Verified                                                                   | Production smoke test 8/8; tests                                              |
+| Evaluator hooks and isolation                                        | ✅ Verified                                                                   | Production; evaluator riders never serve real orders                          |
+| Storefront, cart, checkout                                           | ✅ Verified                                                                   | Loads in a fresh browser; demo logins work                                    |
+| Razorpay card/UPI (test mode only)                                   | ⚠️ Configured, not yet paid through on production                             | Test keys set; live keys are refused in code                                  |
+| 100-rider / 300-order load test                                      | ⚠️ Staging only                                                               | Not run on production by choice (shared free-tier quota)                      |
+
+## AI usage log
+
+AI tools were used in two ways.
+
+**Building the project.** Claude Code (Anthropic's coding assistant) was used as a pair programmer throughout. I set the requirements and rules (exact API contracts, no secrets in the repository, staging before production, no live payments), reviewed the changes and approved every production deployment. Every change had to pass the test suites, lint, type checks and formatting before it was committed, and production changes were verified on staging first.
+
+| Day    | What AI helped with                                                                                               | How it was checked                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 21 Dec | Node backend: schema, auth, orders, webhook, dispatch, SSE, AI support, batching, surge, rate limits, tests, docs | Integration and concurrency tests against real PostgreSQL and Redis |
+| 22 Dec | Web app; port to Cloudflare Workers, D1, Durable Objects and Queues; keyed locks                                  | Worker tests; 300-order load test on staging; live smoke test       |
+| 23 Dec | TOMATO storefront, Google sign-in, evaluator isolation, payment-first checkout                                    | Tests, browser screenshots, staging checks                          |
+| 24 Dec | India catalogue, search, Gemini support, Queues fallback                                                          | Tests; live Gemini checks on staging                                |
+| 25 Dec | Stale evaluator orders, exact rate limits, privacy-safe Gemini with quota handling                                | Tests; staging checks; production checks with evaluator-only orders |
+
+**Inside the product.** `POST /api/support/ask` calls Google Gemini at runtime, under these controls:
+
+- it may only use the order-scoped tools;
+- a validator rejects any status, id, coordinate or amount no tool returned;
+- the model sees no personal data;
+- quota errors or failures fall back to deterministic answers.
 
 ## Node backend (in this repository, not the live deployment)
 
@@ -50,6 +99,9 @@ The original Node service is kept and fully tested. It runs locally or with Dock
 ## Contents
 
 - [Live deployment (Cloudflare Workers)](#live-deployment-cloudflare-workers)
+- [Feature status](#feature-status)
+- [AI usage log](#ai-usage-log)
+- [ARCHITECTURE.md](ARCHITECTURE.md): diagram, data model, trade-offs
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
 - [Local development](#local-development)
@@ -192,19 +244,19 @@ TOMATO_API_URL=https://<your-api>.onrender.com node web/build.mjs   # → web/di
 
 Every variable is listed and commented in [.env.example](.env.example). The important ones:
 
-| Variable                            | Default                | Purpose                                                                                                              |
-| ----------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `REDIS_URL`         | local                  | PostgreSQL and Redis connections                                                                                     |
-| `JWT_SECRET`                        | —                      | HS256 signing key (≥ 32 chars; required)                                                                             |
-| `PAYMENT_WEBHOOK_SECRET`            | `whsec_aiopen_r2_test` | HMAC secret for `X-Signature` on `/api/payments/webhook`                                                             |
-| `EVAL_MODE`                         | `false`                | Enables `POST /api/eval/actors`; returns 404 when off                                                                |
-| `EVAL_API_KEY`                      | empty                  | Optional extra guard for eval routes (`X-Eval-Key`). Leave empty where the challenge evaluator runs: it sends no key |
-| `OFFER_TTL_SECONDS`                 | `30`                   | Offer lifetime (database clock)                                                                                      |
-| `RIDER_OFFLINE_AFTER_SECONDS`       | `60`                   | Riders without a ping for this long are offline                                                                      |
-| `BATCHING_ENABLED`, `SURGE_ENABLED` | `true`                 | Bonus dispatch features                                                                                              |
-| `RATE_LIMIT_ENABLED`                | `true`                 | Redis sliding-window rate limits                                                                                     |
-| `AI_PROVIDER`                       | `none`                 | `none`, `anthropic` or `openai` (any OpenAI-compatible endpoint via `AI_BASE_URL`)                                   |
-| `AI_API_KEY`, `AI_MODEL`            | empty                  | Provider credentials and model (Anthropic default: `claude-opus-5-5`)                                                |
+| Variable                            | Default                | Purpose                                                                                                                       |
+| ----------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`         | local                  | PostgreSQL and Redis connections                                                                                              |
+| `JWT_SECRET`                        | —                      | HS256 signing key (≥ 32 chars; required)                                                                                      |
+| `PAYMENT_WEBHOOK_SECRET`            | `whsec_aiopen_r2_test` | HMAC secret for `X-Signature` on `/api/payments/webhook`                                                                      |
+| `EVAL_MODE`                         | `false`                | Enables `POST /api/eval/actors`; returns 404 when off                                                                         |
+| `EVAL_API_KEY`                      | empty                  | Optional extra guard for eval routes (`X-Eval-Key`). Leave empty where the challenge evaluator runs: it sends no key          |
+| `OFFER_TTL_SECONDS`                 | `30`                   | Offer lifetime (database clock)                                                                                               |
+| `RIDER_OFFLINE_AFTER_SECONDS`       | `60`                   | Riders without a ping for this long are offline                                                                               |
+| `BATCHING_ENABLED`, `SURGE_ENABLED` | `true`                 | Bonus dispatch features                                                                                                       |
+| `RATE_LIMIT_ENABLED`                | `true`                 | Redis sliding-window rate limits                                                                                              |
+| `AI_PROVIDER`                       | `none`                 | `none`, `anthropic` or `openai` (any OpenAI-compatible endpoint via `AI_BASE_URL`); the Cloudflare Worker also takes `gemini` |
+| `AI_API_KEY`, `AI_MODEL`            | empty                  | Provider credentials and model (Anthropic default: `claude-opus-5-5`)                                                         |
 
 When `AI_PROVIDER=none`, or the provider fails, refuses, or states a fact that no tool returned, `/api/support/ask` answers from a deterministic template built only from database data.
 
@@ -290,11 +342,11 @@ All endpoints are under `/api`. Every error has the same shape:
 | Endpoint                                                 | Who                                                   | Notes                                                                                                    |
 | -------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `POST /api/auth/register`, `POST /api/auth/login`        | public                                                | JWT access tokens                                                                                        |
-| `POST /api/orders`                                       | customer                                              | optional `Idempotency-Key` (idempotent when sent)                                                         |
+| `POST /api/orders`                                       | customer                                              | optional `Idempotency-Key` (idempotent when sent)                                                        |
 | `GET /api/orders/:id`                                    | owner customer, its restaurant, assigned rider, admin | includes `id`, `status`, `total`                                                                         |
 | `POST /api/orders/:id/status`                            | restaurant / rider / customer / admin                 | state machine + role rules                                                                               |
 | `GET /api/orders/:id/track`                              | owner customer / admin                                | SSE; supports `Last-Event-ID`                                                                            |
-| `POST /api/riders/:id/location`                          | the rider                                             | Redis GEO; offline after 60 s                                                                            |
+| `POST /api/riders/:id/location`                          | the rider                                             | D1 bounding box (Cloudflare) / Redis GEO (Node); offline after 60 s                                      |
 | `GET /api/riders/:id/offers`                             | the rider                                             | `{"offers":[{"offer_id","order_id"}]}`                                                                   |
 | `POST /api/riders/:id/offers/:offerId/accept` / `reject` | the rider                                             | row-locked, capacity-checked                                                                             |
 | `POST /api/payments/webhook`                             | payment provider                                      | `X-Signature: t=…,v1=…`, idempotent by event id                                                          |
@@ -334,6 +386,7 @@ docs/                       design documents and evaluation matrix
 
 ## Documentation
 
+- [ARCHITECTURE.md](ARCHITECTURE.md): the live Cloudflare build: diagram, data model, trade-offs
 - [docs/architecture.md](docs/architecture.md): processes, modules, data flow, failure handling
 - [docs/dispatch-design.md](docs/dispatch-design.md): outbox, candidate selection, offers, expiry, batching and surge, recovery
 - [docs/database-design.md](docs/database-design.md): schema, constraints, locking and indexes
