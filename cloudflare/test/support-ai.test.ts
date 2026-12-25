@@ -19,10 +19,12 @@ import {
 } from '../src/support/service';
 import { actors, call, db, NEAR, parkAllRiders, place, readyOrder, setStatus, waitForOffer } from './helpers';
 
-afterEach(() => {
+afterEach(async () => {
   setAiProviderOverride(undefined);
   setAiDeadlineOverride(undefined);
   vi.restoreAllMocks();
+  // a 429 test leaves a provider cooldown and call counters behind
+  await db().prepare("DELETE FROM rate_limit_windows WHERE key LIKE 'ai_%'").run();
 });
 
 type Step = (ctx: { orderId: string; customerId: string; results: string[] }) => AssistantTurn;
@@ -418,7 +420,8 @@ describe('AI support: the real Anthropic provider (HTTP mocked)', () => {
     expect(providerFailureReason(Object.assign(new Error('x'), { name: 'APIConnectionTimeoutError' }))).toBe(
       'provider_timeout',
     );
-    expect(providerFailureReason(Object.assign(new Error('x'), { status: 429 }))).toBe('provider_unavailable');
+    expect(providerFailureReason(Object.assign(new Error('x'), { status: 429 }))).toBe('provider_rate_limited');
+    expect(providerFailureReason(new Error('AI provider HTTP 429'))).toBe('provider_rate_limited');
     expect(providerFailureReason(Object.assign(new Error('x'), { status: 400 }))).toBe('provider_rejected');
     expect(providerFailureReason(new Error('AI provider HTTP 502'))).toBe('provider_unavailable');
     expect(providerFailureReason(new SyntaxError('Unexpected token <'))).toBe('provider_invalid_response');
@@ -468,7 +471,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
                   type: 'function',
                   function: {
                     name: 'getCustomerOrder',
-                    arguments: JSON.stringify({ orderId: o.id, customerId: 'current-customer' }),
+                    arguments: JSON.stringify({ orderId: 'current-order', customerId: 'current-customer' }),
                   },
                   extra_content: { google: { thought_signature: 'sig-abc' } },
                 },
@@ -476,7 +479,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
                   type: 'function',
                   function: {
                     name: 'getLatestRiderLocation',
-                    arguments: JSON.stringify({ orderId: o.id, customerId: 'current-customer' }),
+                    arguments: JSON.stringify({ orderId: 'current-order', customerId: 'current-customer' }),
                   },
                 },
               ],
@@ -518,6 +521,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
 
     // data minimisation: no rider name, coordinates or internal ids; the customer by alias only
     expect(userMsg).toContain('Customer id: current-customer');
+    expect(userMsg).toContain('Order id: current-order');
     const orderOut = JSON.parse(toolMsgs[0].content);
     expect(orderOut.data.rider).toEqual({ assigned: true });
     expect(orderOut.data.restaurant).toEqual({ name: expect.any(String) });
@@ -532,6 +536,8 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     expect(everything).not.toContain('Ravi');
     expect(everything).not.toContain(a.customers[0]!.id);
     expect(everything).not.toContain(rider.id);
+    expect(everything).not.toContain(o.id);
+    expect(everything).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     expect(everything).not.toContain(rider.id);
   });
 
@@ -583,7 +589,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     expect(requests).toHaveLength(2);
   });
 
-  it('free-tier rate limit (429, array error body) -> provider_unavailable fallback, not retried', async () => {
+  it('free-tier rate limit (429, array error body) -> provider_rate_limited fallback, not retried', async () => {
     const { a, o } = await assignedOrder();
     const rl = mockGemini(() =>
       json(
@@ -602,7 +608,7 @@ describe('AI support: Google Gemini (OpenAI-compatible endpoint, HTTP mocked)', 
     setAiProviderOverride(gemini());
     const r = await ask(a.customers[0]!.token, 'Where is my order?', o.id);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ mode: 'fallback', fallback_reason: 'provider_unavailable', provider: 'gemini' });
+    expect(r.body).toMatchObject({ mode: 'fallback', fallback_reason: 'provider_rate_limited', provider: 'gemini' });
     expect(rl).toHaveLength(1);
     expect(r.body.answer).toContain('is ready at the restaurant');
   });

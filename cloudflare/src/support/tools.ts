@@ -55,6 +55,8 @@ const notFound = (): ToolOutput => ({
  * are already scoped to the authenticated customer, and any other id is refused.
  */
 export const CUSTOMER_ALIAS = 'current-customer';
+/** Likewise for the order: the model sees this reference, never the order's UUID. */
+export const ORDER_ALIAS = 'current-order';
 
 export class SupportTools {
   constructor(
@@ -64,7 +66,7 @@ export class SupportTools {
   ) {}
 
   private async load(orderId: unknown, customerId?: unknown): Promise<ScopedOrder | null> {
-    if (typeof orderId !== 'string' || orderId !== this.scope.orderId) return null;
+    if (typeof orderId !== 'string' || (orderId !== this.scope.orderId && orderId !== ORDER_ALIAS)) return null;
     if (customerId !== undefined && customerId !== this.scope.customerId && customerId !== CUSTOMER_ALIAS) return null;
     return this.db
       .prepare(

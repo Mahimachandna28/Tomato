@@ -46,28 +46,63 @@ export interface OpenAiProviderOptions {
 export class ProviderHttpError extends Error {
   readonly status: number;
   readonly error: { error: { type: string; message: string } };
-  constructor(status: number, type: string, message: string) {
+  /** For 429/503: how long the provider asked us to wait (Retry-After or Google RetryInfo). */
+  readonly retryAfterMs: number | null;
+  /** For 429: 'day' when a per-day quota was exhausted, 'minute' for a per-minute one. */
+  readonly quotaScope: 'day' | 'minute' | null;
+  constructor(
+    status: number,
+    type: string,
+    message: string,
+    retryAfterMs: number | null = null,
+    quotaScope: 'day' | 'minute' | null = null,
+  ) {
     super(`AI provider HTTP ${status}`);
     this.name = 'ProviderHttpError';
     this.status = status;
     this.error = { error: { type, message } };
+    this.retryAfterMs = retryAfterMs;
+    this.quotaScope = quotaScope;
   }
+}
+
+/** "37s", "1.5s" or "37.2" seconds -> milliseconds. */
+function seconds(v: unknown): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*s?\s*$/.exec(String(v ?? ''));
+  return m ? Math.round(Number(m[1]) * 1000) : null;
 }
 
 async function httpError(res: Response): Promise<ProviderHttpError> {
   let type = '';
   let message = '';
+  let retryAfterMs = seconds(res.headers.get('retry-after'));
+  let quotaScope: 'day' | 'minute' | null = null;
   try {
     const raw: unknown = await res.json();
     const body = (Array.isArray(raw) ? raw[0] : raw) as {
-      error?: { type?: unknown; status?: unknown; code?: unknown; message?: unknown };
+      error?: { type?: unknown; status?: unknown; code?: unknown; message?: unknown; details?: unknown };
     };
     type = String(body?.error?.type ?? body?.error?.status ?? body?.error?.code ?? '');
     message = String(body?.error?.message ?? '');
+    // Google: details[] carries RetryInfo { retryDelay: "37s" } and QuotaFailure { violations[].quotaId }.
+    const details = Array.isArray(body?.error?.details) ? (body.error.details as Record<string, unknown>[]) : [];
+    for (const d of details) {
+      if (retryAfterMs === null && d?.retryDelay !== undefined) retryAfterMs = seconds(d.retryDelay);
+      const ids = Array.isArray(d?.violations)
+        ? (d.violations as { quotaId?: unknown }[]).map((v) => String(v?.quotaId ?? ''))
+        : [];
+      if (ids.some((id) => /perday/i.test(id))) quotaScope = 'day';
+      else if (ids.some((id) => /perminute/i.test(id)) && quotaScope === null) quotaScope = 'minute';
+    }
+    if (retryAfterMs === null) {
+      const m = /retry in (\d+(?:\.\d+)?)\s*s/i.exec(message);
+      if (m) retryAfterMs = Math.round(Number(m[1]) * 1000);
+    }
+    if (quotaScope === null && res.status === 429 && /per ?day|daily/i.test(message)) quotaScope = 'day';
   } catch {
     // not JSON: status alone
   }
-  return new ProviderHttpError(res.status, type, message.slice(0, 500));
+  return new ProviderHttpError(res.status, type, message.slice(0, 500), retryAfterMs, quotaScope);
 }
 
 export class OpenAiProvider implements AiProvider {

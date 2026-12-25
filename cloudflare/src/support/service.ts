@@ -15,18 +15,23 @@ import { TOOL_SPECS, type ToolOutput, type ToolScope } from '../../../src/module
 import type { Config } from '../env';
 import { AppError } from '../http/errors';
 import { log } from '../lib/log';
-import { CUSTOMER_ALIAS, SupportTools } from './tools';
+import { AiBudgetError, cooldownMs, cooldownUntil, startCooldown, takeAiCall } from './quota';
+import { CUSTOMER_ALIAS, ORDER_ALIAS, SupportTools } from './tools';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /**
  * What a tool result looks like to the external model: only what an answer needs.
  * The full output stays server-side for the grounding check and the fallback.
- * No personal data leaves the server: dropped are raw rider coordinates, internal
- * rider/restaurant ids, the rider's name (the model only learns that a rider is
- * assigned) and the free-text cancel reason (only whether one was recorded).
- * The customer is named by CUSTOMER_ALIAS, never by its id. Distance, age and
- * direction are enough to say where the rider is.
+ * No personal or internal data leaves the server:
+ * - no ids of any kind: every `id` / `*_id` field is dropped and any UUID left in a value
+ *   is replaced; the order and customer are the fixed references ORDER_ALIAS / CUSTOMER_ALIAS;
+ * - no rider name (only that a rider is assigned) and no rider coordinates (distance, age and
+ *   direction are enough to say where the rider is);
+ * - no free-text cancel reason (only whether one was recorded);
+ * - never the customer's name, email, phone or address (the tools do not return them).
+ * Status, timestamps, ETA, items, totals and the restaurant's business name stay, so the
+ * model can still answer usefully.
  */
 export function providerView(name: string, output: Record<string, unknown>): Record<string, unknown> {
   const out = structuredClone(output);
@@ -36,15 +41,33 @@ export function providerView(name: string, output: Record<string, unknown>): Rec
   if (name === 'getLatestRiderLocation') {
     delete data.lat;
     delete data.lng;
-    delete data.rider_id;
   }
   if (name === 'getCustomerOrder') {
     if (data.rider) data.rider = { assigned: true };
-    const restaurant = data.restaurant as { id?: string; name?: string } | undefined;
-    if (restaurant) data.restaurant = { name: restaurant.name };
     if ('cancel_reason' in data) data.cancel_reason = data.cancel_reason ? 'recorded (not shown)' : null;
   }
+  stripIdentifiers(out);
   return out;
+}
+
+const UUID_ANY_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** Drops every id field and masks any UUID inside a string, at any depth. */
+function stripIdentifiers(node: unknown): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    node.forEach((v, i) => {
+      if (typeof v === 'string') node[i] = v.replace(UUID_ANY_RE, '[ref]');
+      else stripIdentifiers(v);
+    });
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'id' || k.endsWith('_id')) delete obj[k];
+    else if (typeof v === 'string') obj[k] = v.replace(UUID_ANY_RE, '[ref]');
+    else stripIdentifiers(v);
+  }
 }
 
 const ISO_RE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})\b/g;
@@ -87,9 +110,86 @@ function addLocalTimes(node: unknown, nowMs: number): void {
   if (typeof obj.eta_seconds === 'number') obj.eta_minutes = Math.max(0, Math.round(obj.eta_seconds / 60));
 }
 
-/** Masks contact details a customer might type into the question before it leaves the server. */
-export function redactQuestion(q: string): string {
-  return q.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]').replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]');
+/** Words too generic to mask even when they are part of a name (e.g. "Eval Customer 1"). */
+const NAME_STOPWORDS = new Set([
+  'customer',
+  'rider',
+  'restaurant',
+  'eval',
+  'user',
+  'test',
+  'admin',
+  'order',
+  'food',
+  'delivery',
+  'the',
+  'and',
+]);
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const MAX_QUESTION_CHARS = 500;
+
+/**
+ * Personal values of this order that must not reach the provider even if the customer types
+ * them: the customer's name, email, phone and delivery address, and the rider's name.
+ */
+export function knownPersonalTerms(v: {
+  names?: (string | null | undefined)[];
+  emails?: (string | null | undefined)[];
+  phones?: (string | null | undefined)[];
+  addresses?: (string | null | undefined)[];
+}): string[] {
+  const terms = new Set<string>();
+  for (const n of v.names ?? []) {
+    if (!n?.trim()) continue;
+    terms.add(n.trim());
+    for (const tok of n.split(/\s+/))
+      if (/^\p{L}{3,}$/u.test(tok) && !NAME_STOPWORDS.has(tok.toLowerCase())) terms.add(tok);
+  }
+  for (const e of v.emails ?? []) if (e?.trim()) terms.add(e.trim());
+  for (const p of v.phones ?? []) {
+    const digits = (p ?? '').replace(/\D/g, '');
+    if (digits.length >= 6) terms.add(digits.slice(-10));
+  }
+  for (const a of v.addresses ?? []) {
+    if (!a?.trim()) continue;
+    terms.add(a.trim());
+    for (const seg of a.split(/[,\n;]+/)) if (seg.trim().length >= 4) terms.add(seg.trim());
+  }
+  return [...terms].sort((x, y) => y.length - x.length);
+}
+
+/**
+ * Removes personal details from the customer's question before it leaves the server:
+ * this order's known personal values (see knownPersonalTerms), then anything that looks
+ * like an email, URL, phone or other long number, id, self-introduction or street address.
+ * The deterministic fallback and intent detection use the original question server-side.
+ */
+export function redactQuestion(q: string, known: string[] = []): string {
+  let s = q.slice(0, MAX_QUESTION_CHARS);
+  for (const t of known) {
+    s = s.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(t)}(?![\\p{L}\\p{N}])`, 'giu'), '[redacted]');
+  }
+  return s
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+    .replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, '[link]')
+    .replace(UUID_ANY_RE, '[ref]')
+    .replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]')
+    .replace(/\b\d{5,}\b/g, '[number]')
+    .replace(/\b(my name is|my name's|this is|call me|i am called|name\s*:)\s+(?:[\p{L}'.-]+\s*){1,4}/giu, '$1 [name] ')
+    .replace(
+      /\b(address(?:\s+is)?|deliver(?:ed|y)?\s+(?:to|at)|i\s+(?:live|stay)\s+(?:at|in|on)|located\s+at)\s*:?\s+[^.?!\n]{1,120}/gi,
+      '$1 [address]',
+    )
+    .replace(
+      /\b(?:flat|house|h\.?\s?no\.?|apt|apartment|plot|door|block|tower|floor|unit)\s*(?:no\.?|number|#)?\s*[\w/-]*\d[\w/-]*/gi,
+      '[address]',
+    )
+    .replace(
+      /\b\d+[a-z]?(?:[/-]\d+)?,?\s+(?:[\p{L}.]+\s+){0,4}(?:road|rd|street|st|lane|ln|marg|nagar|colony|sector|avenue|ave|layout|cross|main|enclave|vihar|apartments?|towers?|residency|society)\b\.?/giu,
+      '[address]',
+    )
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 const MAX_MODEL_TURNS = 6;
@@ -130,14 +230,18 @@ export function providerFailureReason(err: unknown): string {
   const e = err as { name?: string; status?: unknown; message?: string };
   const name = e?.name ?? '';
   if (err instanceof AiDeadlineError || /timeout|timedout|aborterror/i.test(name)) return 'provider_timeout';
+  if (err instanceof AiBudgetError) return 'ai_budget_exhausted';
   if (typeof e?.status === 'number') {
-    if (e.status === 429 || e.status >= 500) return 'provider_unavailable';
+    if (e.status === 429) return 'provider_rate_limited';
+    if (e.status >= 500) return 'provider_unavailable';
     return 'provider_rejected'; // 4xx: bad key, bad model, bad request
   }
   if (/connection/i.test(name)) return 'provider_unavailable';
   const httpStatus = /AI provider HTTP (\d{3})/.exec(e?.message ?? '')?.[1];
-  if (httpStatus)
-    return Number(httpStatus) === 429 || Number(httpStatus) >= 500 ? 'provider_unavailable' : 'provider_rejected';
+  if (httpStatus) {
+    if (Number(httpStatus) === 429) return 'provider_rate_limited';
+    return Number(httpStatus) >= 500 ? 'provider_unavailable' : 'provider_rejected';
+  }
   return 'provider_invalid_response';
 }
 
@@ -297,17 +401,26 @@ async function deterministicAnswer(
   return { answer: parts.join(' '), classification };
 }
 
+/** The model refers to the order and customer by their aliases; answers say "your order". */
+function unalias(answer: string): string {
+  return answer
+    .replace(new RegExp(`\\b(?:order\\s+)?${ORDER_ALIAS}\\b`, 'gi'), 'your order')
+    .replace(new RegExp(`\\b${CUSTOMER_ALIAS}\\b`, 'gi'), 'you');
+}
+
 async function aiAnswer(
   provider: AiProvider,
   tools: SupportTools,
   scope: ToolScope,
   question: string,
   logEntries: ToolLogEntry[],
+  spend: () => Promise<void>,
 ) {
   const convo = provider.open(SUPPORT_SYSTEM_PROMPT, TOOL_SPECS);
   let classification: Classification = null;
   let toolCalls = 0;
-  let turn: AssistantTurn = await convo.start(userPrompt(scope.orderId, CUSTOMER_ALIAS, redactQuestion(question)));
+  await spend();
+  let turn: AssistantTurn = await convo.start(userPrompt(ORDER_ALIAS, CUSTOMER_ALIAS, question));
   for (let i = 0; i < MAX_MODEL_TURNS; i++) {
     if (turn.stop === 'refusal') return { answer: '', classification, failure: 'provider_refusal' };
     if (turn.stop === 'max_tokens') return { answer: '', classification, failure: 'provider_truncated' };
@@ -315,7 +428,7 @@ async function aiAnswer(
       const violation = groundingViolation(turn.text, logEntries, scope);
       // Times are rewritten only after the grounding check has passed on the model's own text.
       return {
-        answer: violation ? turn.text : humanizeTimes(turn.text),
+        answer: violation ? turn.text : unalias(humanizeTimes(turn.text)),
         classification,
         failure: violation ? `grounding_${violation}` : null,
       };
@@ -331,9 +444,36 @@ async function aiAnswer(
       delete wire.classification;
       results.push({ id: req.id, content: JSON.stringify(wire), isError: !output.ok });
     }
+    await spend();
     turn = await convo.continueWith(results);
   }
   return { answer: '', classification, failure: 'turn_limit' };
+}
+
+/** This order's personal values, so they can be masked if the customer types them. */
+async function personalTerms(db: D1Database, scope: ToolScope): Promise<string[]> {
+  const row = await db
+    .prepare(
+      `SELECT u.name AS customer_name, u.email, c.phone, o.delivery_address, rd.name AS rider_name
+         FROM orders o JOIN customers c ON c.id = o.customer_id JOIN users u ON u.id = c.user_id
+         LEFT JOIN riders rd ON rd.id = o.assigned_rider_id
+        WHERE o.id = ? AND o.customer_id = ?`,
+    )
+    .bind(scope.orderId, scope.customerId)
+    .first<{
+      customer_name: string | null;
+      email: string | null;
+      phone: string | null;
+      delivery_address: string | null;
+      rider_name: string | null;
+    }>();
+  if (!row) return [];
+  return knownPersonalTerms({
+    names: [row.customer_name, row.rider_name],
+    emails: [row.email],
+    phones: [row.phone],
+    addresses: [row.delivery_address],
+  });
 }
 
 export async function askSupport(
@@ -349,18 +489,37 @@ export async function askSupport(
   let failure: string | null = 'provider_disabled';
   let answer = '';
   let classification: Classification = null;
-  if (provider) {
+  const until = provider ? await cooldownUntil(db, provider.name) : null;
+  if (provider && until !== null) {
+    // A recent 429: answer at once instead of spending latency on a call that would fail.
+    failure = 'ai_quota_cooldown';
+    log('info', 'support answered by fallback', {
+      reason: failure,
+      retry_in_s: Math.ceil((until - Date.now()) / 1000),
+    });
+  } else if (provider) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const question = redactQuestion(input.question, await personalTerms(db, scope));
+      const spend = () => takeAiCall(db, conf, provider.name);
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new AiDeadlineError()), aiDeadlineMs(conf));
       });
-      const r = await Promise.race([aiAnswer(provider, tools, scope, input.question, entries), deadline]);
+      const r = await Promise.race([aiAnswer(provider, tools, scope, question, entries, spend), deadline]);
       failure = r.failure;
       answer = r.answer;
       classification = r.classification;
     } catch (err) {
       failure = providerFailureReason(err);
+      if (failure === 'provider_rate_limited') {
+        const ms = cooldownMs(err as { retryAfterMs?: number | null; quotaScope?: string | null });
+        await startCooldown(db, provider.name, ms).catch(() => undefined);
+        log('warn', 'AI provider rate limited; cooling down', {
+          provider: provider.name,
+          cooldown_s: Math.round(ms / 1000),
+          quota_scope: (err as { quotaScope?: string | null }).quotaScope ?? null,
+        });
+      }
       // Error class and HTTP status only: provider messages can echo request details.
       log('warn', 'support AI provider failed; using fallback', {
         provider: provider.name,

@@ -1,4 +1,5 @@
 import { coordinator } from './dispatch/coordinator';
+import { AI_DAY_KEY_TTL_MS } from './support/quota';
 import { loadConfig, type Config, type DispatchJob, type Env } from './env';
 import { createApp } from './http/app';
 import { unwrap } from './http/errors';
@@ -35,9 +36,12 @@ export default {
         await env.DB.prepare(
           "DELETE FROM processed_messages WHERE created_at < CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000",
         ).run();
-        // Strict rate-limit windows older than an hour (table from migration 0008).
-        await env.DB.prepare('DELETE FROM rate_limit_windows WHERE window_start < ?')
-          .bind(Date.now() - 3_600_000)
+        // Strict rate-limit windows older than an hour (table from migration 0008); the AI
+        // provider's per-day call counters are kept for three days.
+        await env.DB.prepare(
+          "DELETE FROM rate_limit_windows WHERE window_start < ? AND (key NOT LIKE 'ai_day:%' OR window_start < ?)",
+        )
+          .bind(Date.now() - 3_600_000, Date.now() - AI_DAY_KEY_TTL_MS)
           .run()
           .catch(() => undefined);
       })().catch((err: unknown) => log('error', 'scheduled maintenance failed', { err: String(err) })),

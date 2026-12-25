@@ -29,8 +29,14 @@ export const SUPPORT_TOOL_NAMES = [
 ] as const;
 export type SupportToolName = (typeof SUPPORT_TOOL_NAMES)[number];
 
-const orderIdProp = { type: 'string', description: 'UUID of the order being discussed.' };
-const customerIdProp = { type: 'string', description: 'UUID of the customer who owns the order.' };
+const orderIdProp = {
+  type: 'string',
+  description: 'Reference of the order being discussed, exactly as given in the request.',
+};
+const customerIdProp = {
+  type: 'string',
+  description: 'Reference of the customer who owns the order, exactly as given in the request.',
+};
 
 export const TOOL_SPECS: ToolSpec[] = [
   {

@@ -179,11 +179,15 @@ Reconnect with `Last-Event-ID: <id>`: events after that id are replayed from `or
   * `provider_disabled`: no provider is configured.
   * Provider failures:
     * `provider_timeout`: a single request, or the whole conversation, ran over time. The Cloudflare Worker limits the whole conversation to twice `AI_TIMEOUT_MS`.
-    * `provider_unavailable`: HTTP 429 or 5xx, or the provider could not be reached.
+    * `provider_rate_limited`: the provider answered HTTP 429 (free-tier quota). This starts a cooldown (below).
+    * `provider_unavailable`: HTTP 5xx, or the provider could not be reached.
     * `provider_rejected`: any other 4xx, for example a bad key or an unknown model.
     * `provider_invalid_response`: the response could not be used.
     * `provider_refusal` and `provider_truncated`: the model refused, or its answer was cut off.
     * `tool_call_limit` and `turn_limit`: the model made too many tool calls or conversation turns.
+  * Free-tier protection (Cloudflare Worker; the provider is not called):
+    * `ai_quota_cooldown`: a recent 429 is still cooling down.
+    * `ai_budget_exhausted`: the model-call budget for this minute or provider day is used up.
   * Grounding failures, `grounding_<rule>`: `no_successful_tool_call`, `empty_answer`, `answer_too_long`, `unknown_identifier`, `unsupported_status`, `unsupported_coordinate` or `unsupported_amount`. The Node service reports `provider_error` for all provider failures.
 * `classifyDelay` results are stored in `delay_classifications`; admins can list them at `GET /api/support/delays`.
 
@@ -192,13 +196,18 @@ Configuration:
 - `AI_PROVIDER=anthropic`: the official SDK. `AI_MODEL` defaults to `claude-opus-5-5`. The key comes from `AI_API_KEY` or `ANTHROPIC_API_KEY`.
 - `AI_PROVIDER=openai`: set `AI_API_KEY` and `AI_MODEL`. `AI_BASE_URL` is optional, for compatible endpoints.
 
-What the model receives (Cloudflare Worker):
+What the model receives (Cloudflare Worker), designed for a free API tier where prompts may be reviewed by the provider:
 - the system rules;
-- the order and customer UUIDs;
-- the question, with emails and phone numbers masked;
-- trimmed tool results: status, payment status, items, totals, timestamps and ETA, the restaurant name, and only **whether** a rider is assigned and a cancel reason was recorded. No rider name, no customer id (a fixed alias), no coordinates.
+- fixed references instead of ids: `current-order` and `current-customer` (the tools map them back on the server; any other id is refused);
+- the question, at most 500 characters, after masking: this order's customer name, email, phone and delivery address and the rider's name, then anything that looks like an email, link, phone or long number, UUID, "my name is …", an address phrase or a house/flat/street pattern;
+- trimmed tool results: status, payment and dispatch status, items, totals, timestamps (with local times) and the ETA, the restaurant name, rider distance/age/direction, the timeline and the delay classification. Every `id`/`*_id` field is removed and any UUID is masked. Only **whether** a rider is assigned and a cancel reason was recorded.
 
-It never receives raw rider coordinates, internal rider or restaurant IDs, the customer's name, contact details or delivery address. The grounding check also rejects money amounts that are not in the order (`grounding_unsupported_amount`).
+It never receives coordinates, internal IDs, the customer's name, contact details or delivery address, or the rider's name. The masking of free text is pattern-based: a third party's name typed into the question cannot always be recognised.
+
+Free-tier quota protection (Cloudflare Worker; counters in D1, shared by all isolates):
+- `AI_MAX_CALLS_PER_MINUTE` (default 10) and `AI_MAX_CALLS_PER_DAY` (default 400, per Pacific day, when Gemini's free quota resets). Each model call is counted before it is made; a call over the budget is not made and the answer falls back (`ai_budget_exhausted`).
+- A 429 is never retried. It starts a cooldown from the provider's hint (`Retry-After`, or Google's `RetryInfo.retryDelay`), 60 s without one, and 1 hour for a per-day quota. Until then, answers come from the deterministic engine at once (`ai_quota_cooldown`).
+- One 503 is retried once; all other failures fall back immediately. The grounding check also rejects money amounts that are not in the order (`grounding_unsupported_amount`).
 
 ## Evaluation hook — `POST /api/eval/actors`
 

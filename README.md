@@ -35,7 +35,8 @@ The live URLs run the **Cloudflare Workers** port in [`cloudflare/`](cloudflare/
 
 - The model may only answer from the backend's own tools: order status, rider location, timeline and delay classification, scoped to the caller's order.
 - A grounding validator rejects unsupported statuses, identifiers, coordinates and money amounts.
-- The model gets trimmed tool results with no personal data: no rider name or coordinates, no internal IDs (the customer is a fixed alias), no free-text cancel reason, and the question with contact details masked.
+- The model gets no personal data: no names, contact details, addresses, coordinates or internal IDs (the order and customer are fixed references), no free-text cancel reason, and the question with this order's personal values and contact/address patterns masked.
+- Free-tier protection: a shared per-minute and per-day model-call budget, and a cooldown after any 429, so quota errors turn into instant deterministic answers.
 - If the provider is not configured, slow or failing, a deterministic answer is built from the same data.
 
 Deployment, migrations and rollback: [docs/deployment-cloudflare.md](docs/deployment-cloudflare.md).

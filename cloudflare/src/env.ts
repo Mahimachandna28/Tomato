@@ -22,6 +22,8 @@ export interface Env {
   EVAL_API_KEY?: string;
   EVAL_DISPATCH_EXPIRY_HOURS?: string;
   AI_API_KEY?: string;
+  AI_MAX_CALLS_PER_MINUTE?: string;
+  AI_MAX_CALLS_PER_DAY?: string;
   /** Google sign-in (optional; enabled when both values are set). */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -98,6 +100,12 @@ export function loadConfig(env: Env) {
     aiModel: str(env.AI_MODEL),
     aiBaseUrl: str(env.AI_BASE_URL),
     aiTimeoutMs: num(env.AI_TIMEOUT_MS, 15_000),
+    /**
+     * Model-call budget shared by all isolates (D1 counters). Kept below the Gemini free tier
+     * so the provider's own 429 stays rare; past it, support answers deterministically.
+     */
+    aiMaxCallsPerMinute: Math.max(0, num(env.AI_MAX_CALLS_PER_MINUTE, 10)),
+    aiMaxCallsPerDay: Math.max(0, num(env.AI_MAX_CALLS_PER_DAY, 400)),
 
     corsOrigins: str(env.CORS_ORIGINS) ?? '*',
   };

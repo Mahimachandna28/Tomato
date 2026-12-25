@@ -18,6 +18,9 @@ export default defineConfig(async () => {
             // The suite creates many evaluator actors; the daily cap itself is tested in
             // test/eval-security.test.ts against this configured limit.
             EVAL_DAILY_ACTOR_LIMIT: '1000000',
+            // The AI call budget is tested with small limits set in test/support-ai.test.ts.
+            AI_MAX_CALLS_PER_MINUTE: '1000000',
+            AI_MAX_CALLS_PER_DAY: '1000000',
             OFFER_TTL_SECONDS: '3',
             SSE_STREAM_SECONDS: '3',
             SSE_POLL_MS: '200',
