@@ -184,3 +184,16 @@ describe('cross-realm isolation holds with the expiry in place', () => {
     });
   });
 });
+
+describe('cron housekeeping reads only what it deletes', () => {
+  it('the processed_messages cleanup uses the created_at index instead of scanning the table', async () => {
+    const plan = await db()
+      .prepare(
+        "EXPLAIN QUERY PLAN DELETE FROM processed_messages WHERE created_at < CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000",
+      )
+      .all<{ detail: string }>();
+    const detail = plan.results.map((r) => r.detail).join(' | ');
+    expect(detail).toContain('idx_processed_messages_created_at');
+    expect(detail).not.toMatch(/^SCAN processed_messages$/m);
+  });
+});
