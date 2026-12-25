@@ -70,7 +70,11 @@
   // optional AI_API_KEY / EVAL_API_KEY) are set with `wrangler secret put`.
   "vars": {
     "EVAL_MODE": "true",
-    "AI_PROVIDER": "none",
+    // AI support: Google Gemini, free API tier only (no billing). The key is the Worker
+    // secret AI_API_KEY. Personal data is never sent; quota errors fall back to the
+    // deterministic answer (see docs/api.md, Support).
+    "AI_PROVIDER": "gemini",
+    "AI_MODEL": "gemini-3.5-flash-lite",
     "OFFER_TTL_SECONDS": "30",
     "RIDER_OFFLINE_AFTER_SECONDS": "60",
     "PAYMENT_WEBHOOK_TOLERANCE_SECONDS": "300",
