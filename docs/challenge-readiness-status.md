@@ -1,4 +1,4 @@
-# Challenge readiness: requirement status (2026-12-24)
+# Challenge readiness: requirement status (2026-12-24, superseded by docs/production-readiness-report.md)
 
 Statuses:
 - **VERIFIED** means there is a passing automated test and a recorded live run on the named environment.
